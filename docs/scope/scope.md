@@ -1,0 +1,134 @@
+# Scope: Hearth (Family Finance & Fast Capture)
+
+A mobile family budgeting and expense capture app designed for under 5 second transaction entry and receipt scanning.
+
+**Build approach:** Tracer Bullet (vertical slices through storage, logic, API, and UI so every piece runs end to end).
+**Workflow:** Beta (after `/develop`, run `/check verify` then `/test`). The project default level of rigor. `/architect` is the recommended first stop for a feature with a real decision, but skippable when you already know the build. Any feature can carry its own tag (e.g. `· GA`) to do more or less.
+
+_These are recommendations to keep your build orderly, not requirements. Skip anything that does not fit: if you already know how to build a feature, use `/develop` and skip `/architect`. You decide when a feature is `done`._
+
+## At a glance
+
+| # | Feature | Phase | Status |
+|---|---|---|---|
+| 1 | Stack & architecture | Foundation | in-progress |
+| 2 | Coding standards & tooling | Foundation | planned |
+| 3 | Data model & local sync | Foundation | planned |
+| 4 | Design system & UI foundation | Foundation | planned |
+| 5 | Authentication & household onboarding | Slice 1 | planned |
+| 6 | Navigation shell & home dashboard | Slice 1 | planned |
+| 7 | Quick add sheet & activity ledger | Slice 2 | planned |
+| 8 | Monthly budgets & alerts | Slice 3 | planned |
+| 9 | Loans tracker & payment logging | Slice 4 | planned |
+| 10 | Receipt OCR & parser proxy | Slice 5 | planned |
+| 11 | Family hub & household settings | Slice 6 | planned |
+| 12 | Receipt cloud storage & bill reminders | Slice 7 | planned |
+
+## Foundations
+
+### 1. Stack & architecture · in-progress
+Decide the mobile runtime, cloud backend, auth, styling system, and offline sync stack, then scaffold a runnable development build.
+**Done when:** the stack decision is captured in a spec and the empty app boots in a custom development build with lint and typecheck passing.
+- [x] Decide the stack (spec): `/architect stack & architecture`
+- [x] Scaffold from the decision: `/develop stack & architecture`
+- [x] Smoke check it runs: `/test`
+Spec [0001](../specs/0001-stack-architecture/index.md) · code in `apps/mobile`, `functions/`
+
+### 2. Coding standards & tooling
+Capture project conventions and install formatting, linting, and commit checks from the real scaffolded project.
+**Done when:** root `AGENTS.md` reflects the real stack, and lint, format, and typecheck commands run clean.
+- [ ] Capture conventions + tooling choices: `/audit`
+
+### 3. Data model & local sync · needs a decision
+Define core entities (households, members, categories, budgets, loans, transactions, receipts, line items), integer money units, and the local cache plus outbox sync contract.
+**Done when:** local and remote schemas support offline writes, idempotent sync, and household access rules without breaking migrations.
+- [ ] Design it (spec): `/architect data model & local sync`
+
+### 4. Design system & UI foundation · needs a decision
+Translate all visual tokens from `Hearth - Family Finance Prototype.html` (palette, typography scale, tabular figures, spacing, radii, shadows, and glass bar) into reusable theme tokens and base UI primitives.
+**Done when:** `design.md` records every token and base components render crisply with 44pt minimum touch targets and tabular numbers.
+- [ ] Design it (spec): `/architect design system & UI foundation`
+
+## Slice 1: Walking skeleton & home loop
+
+### 5. Authentication & household onboarding · needs a decision · GA
+Allow family members to sign in without passwords, create a new household, or join an existing household using a 6 character invite code or deep link.
+**Done when:** a user can sign in, create or join a household, persist their session across restarts, and access only their household records.
+- [ ] Design it (spec): `/architect authentication & household onboarding`
+
+### 6. Navigation shell & home dashboard · needs a decision
+Build the 4 tab bottom bar (`Home`, `Budgets`, `Loans`, `Activity`) with the centered elevated `+` button and wire the `Home` screen to live household totals.
+**Done when:** `Home` displays real safe to spend progress, income and expense summary pills, month switcher, and recent family activity with zero placeholder totals.
+- [ ] Design it (spec): `/architect navigation shell & home dashboard`
+
+## Slice 2: Quick add & activity ledger
+
+### 7. Quick add sheet & activity ledger · needs a decision
+Implement the global Quick Add bottom sheet (`Expense` and `Income` modes, custom keypad, quick chips, category or source chips, member picker) and the searchable, filterable `Activity` feed.
+**Done when:** any member can log an expense or income in under 5 seconds (even offline) and immediately search or filter it by type, receipt status, or family member in `Activity`.
+- [ ] Design it (spec): `/architect quick add sheet & activity ledger`
+
+## Slice 3: Monthly budgets
+
+### 8. Monthly budgets & alerts · needs a decision
+Add per category spending caps, color coded progress bars (healthy under 80%, amber 80% to 99%, coral at or over 100%), remaining or over budget labels, and budget CRUD.
+**Done when:** users can create, edit, and delete monthly category budgets and see real time progress rollups across all household members.
+- [ ] Design it (spec): `/architect monthly budgets & alerts`
+
+## Slice 4: Loans tracker
+
+### 9. Loans tracker & payment logging · needs a decision
+Add the `Loans & Debt` screen with remaining principal, payoff percentage, `Due soon` badges, the dismissible `Home` reminder banner, and `Log Payment` prefilling Quick Add in `Loan Payment` mode.
+**Done when:** logging a scheduled or extra principal loan payment reduces remaining principal, updates payoff progress, clears the reminder banner, and records the payment in `Activity`.
+- [ ] Design it (spec): `/architect loans tracker & payment logging`
+
+## Slice 5: Receipt OCR & parser proxy
+
+### 10. Receipt OCR & parser proxy · needs a decision · GA
+Add the conditional `Scan receipt` trigger on `Expense` mode, camera viewfinder overlay, offline text extraction with row clustering and local PII redaction, secure backend text parsing proxy with strict JSON output, offline regex fallback, auto filled fields, and receipt viewer.
+**Done when:** scanning a receipt fills merchant, date, category, total, and line items into the Expense sheet with zero API keys in the app bundle, zero unredacted card/phone PII sent over the network, and graceful fallback when offline or rate limited.
+- [ ] Design it (spec): `/architect receipt ocr & parser proxy`
+
+## Slice 6: Family hub & household settings
+
+### 11. Family hub & household settings · needs a decision
+Connect the top right avatar stack on `Home` to `Family Hub`, displaying per member earned/spent totals, roles, invite code sharing, single base currency selection, budget reset day, and alert toggles.
+**Done when:** admins can copy or share household invite codes, switch the household currency or reset day, and save notification preferences synced across their session.
+- [ ] Design it (spec): `/architect family hub & household settings`
+
+## Slice 7: Receipt cloud storage & reminders
+
+### 12. Receipt cloud storage & bill reminders · needs a decision
+Sync compressed receipt thumbnails to private household cloud storage so any family member can view receipts from `Activity`, and schedule local device reminders for upcoming loan due dates and 80% budget alerts.
+**Done when:** a receipt scanned by one family member renders in another member's receipt viewer, and enabled bill due alerts fire locally before the due date.
+- [ ] Design it (spec): `/architect receipt cloud storage & bill reminders`
+
+## Deferred
+Out of scope for the current build pass, kept so the plan stays honest.
+- **Multi currency live FX conversion**: store and convert transactions across multiple currencies · needs a decision
+- **Automated bank feed sync**: link bank cards or Open Banking feeds · needs a decision
+- **Recurring transaction rules**: auto create scheduled bills and paychecks · needs a decision
+- **CSV & PDF exports**: generate monthly statements or tax reports · needs a decision
+
+## Legend
+
+**The decision box.** Every feature carries exactly one, the sub task whose label ends with `(spec)`. Its wording varies (`Design it (spec)` normally, `Decide the stack (spec)` on Stack & architecture), so skills locate it by that `(spec)` suffix, never by an exact label. Every other box is an execution box and `/architect` never ticks one.
+
+**Feature lifecycle**: the scope updates as a feature moves; each row is what it shows and who sets it:
+
+| State | Set by | The feature shows |
+|---|---|---|
+| `planned` · needs a decision | `/scope` | one box: `Design it (spec): /architect <feature>` |
+| `in-progress` (designed) | **`/architect` at spec capture** | `Design it` ticked; spec linked; `Build it: /develop <feature>` + 2 to 5 milestones; the tier's closing boxes (`Verify it` Alpha+, `Test it` Beta+, `Review it` + `Document it` GA); any surfaced follow up enrolled |
+| `in-progress` (building) | `/develop` | milestone sub boxes tick one by one; code pointer filled |
+| `in-progress` (verified) | `/check verify` | `Build it` + milestones ticked; `Verify it` ticked |
+| `done` | **you, when you decide it is** (any skill sets it when you say so); `/sync` reconciles | boxes you ran ticked, skipped ones marked skipped; the tier's last stage (`Prototype` → after `/develop`; `Alpha` → after `/check verify`; `Beta`/`GA` → after `/test`) is the suggested point to call it done; `/sync` captures conventions |
+
+- **Next step** = the first unticked box (always a command or a tracked milestone).
+- **needs a decision** = run `/architect` first; otherwise straight to `/develop` (or `/audit` for standards & tooling). The tag drops once the spec is captured.
+- **Atomic build tasks live in the spec's `## Build plan`, not here**: the scope carries only the milestone rollup.
+- **Status** `planned` → `in-progress` → `done`, plus `existing` (pre workflow) and `dropped` (de scoped, kept for history).
+- **Approach tag** beside a heading (e.g. `· Facade`) overrides the project default for that feature; no tag = inherits it.
+- **Workflow tier tag** beside a heading (e.g. `· GA`, `· Prototype`) sets that one feature's rigor above or below the project default; no tag inherits the default. It decides the feature's check boxes and each skill's next suggestion.
+- **Workflow** (header line) is the project default, what runs after `/develop`: **Prototype** = nothing (trust develop's own build time self check); **Alpha** = `/check verify`; **Beta** = `/check verify` then `/test`; **GA** = adds a fresh model `/check review` then `/document`. A feature built on an unratified decision (an `Assumed` spec) stays flagged, but that never blocks `done`.
+- **Pointer line** (`spec <n> · code in <path>`): the spec link added by `/architect`, the code path by `/develop`.

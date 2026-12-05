@@ -1,0 +1,9 @@
+{
+  "tool": "jest",
+  "gate": null,
+  "additionalTools": ["@testing-library/react-native"],
+  "e2eTool": "chrome-devtools-mcp",
+  "testDir": "__tests__",
+  "filePattern": "*.test.ts",
+  "packageManager": "npm"
+}
