@@ -9,14 +9,38 @@ jest.mock('drizzle-orm/expo-sqlite/migrator', () => ({
 import { eq } from 'drizzle-orm';
 import * as schema from '../../src/db/schema';
 import { getBudgetProgressForPeriod, getHouseholdPeriodSummary } from '../../src/features/budgets/queries';
-import { upsertBudget } from '../../src/features/budgets/repository';
-import { createCategory, softDeleteCategory } from '../../src/features/categories/repository';
-import { updateHouseholdSettings } from '../../src/features/households/repository';
+import {
+  listActiveBudgetsForMonth,
+  makeBudgetId,
+  softDeleteBudget,
+  upsertBudget,
+} from '../../src/features/budgets/repository';
+import {
+  createCategory,
+  listActiveCategories,
+  softDeleteCategory,
+  updateCategory,
+} from '../../src/features/categories/repository';
+import { getHousehold, updateHouseholdSettings } from '../../src/features/households/repository';
 import { listLoansWithRemainingPrincipal } from '../../src/features/loans/queries';
-import { createLoan } from '../../src/features/loans/repository';
-import { updateMemberPreferences } from '../../src/features/members/repository';
-import { createReceipt, softDeleteReceipt } from '../../src/features/receipts/repository';
-import { createTransaction } from '../../src/features/transactions/repository';
+import { createLoan, softDeleteLoan, updateLoan } from '../../src/features/loans/repository';
+import {
+  getActiveMemberByUserId,
+  listActiveMembers,
+  updateMemberPreferences,
+} from '../../src/features/members/repository';
+import {
+  createReceipt,
+  getReceiptByTransactionId,
+  softDeleteReceipt,
+  updateReceipt,
+} from '../../src/features/receipts/repository';
+import {
+  createTransaction,
+  listTransactions,
+  softDeleteTransaction,
+  updateTransaction,
+} from '../../src/features/transactions/repository';
 import { generateUuid } from '../../src/lib/uuid';
 import { createTestSqliteDb } from '../helpers/sqlite-test-db';
 
@@ -411,5 +435,307 @@ describe('repositories and rollup queries (real SQLite)', () => {
       expect(loansResult.value[0].paidPrincipalCents).toBe(35_000);
       expect(loansResult.value[0].remainingPrincipalCents).toBe(65_000);
     }
+  });
+
+  // covers: AC-2, AC-4
+  it('advances updatedAtMs monotonically across rapid repeated local edits', () => {
+    const futureNow = Date.now() + 60_000;
+    testDb.db
+      .update(schema.households)
+      .set({ updatedAtMs: futureNow })
+      .where(eq(schema.households.id, householdId))
+      .run();
+
+    const first = updateHouseholdSettings(
+      { householdId, actorMemberId: adminId, name: 'Edit One' },
+      testDb.db,
+    );
+    const second = updateHouseholdSettings(
+      { householdId, actorMemberId: adminId, name: 'Edit Two' },
+      testDb.db,
+    );
+
+    expect(first.ok && second.ok).toBe(true);
+    if (first.ok && second.ok) {
+      expect(first.value.updatedAtMs).toBe(futureNow + 1);
+      expect(second.value.updatedAtMs).toBe(futureNow + 2);
+    }
+    const loaded = getHousehold(householdId, testDb.db);
+    expect(loaded).toMatchObject({ ok: true, value: { name: 'Edit Two' } });
+  });
+
+  // covers: AC-1, AC-2, AC-7
+  it('uses deterministic budget IDs, prevents restoring deleted budgets, and excludes soft deleted categories from period progress', () => {
+    const activeCat = createCategory(
+      { householdId, name: 'Groceries', kind: 'expense', icon: '🛒', colorToken: '#34A853', sortOrder: 0 },
+      testDb.db,
+    );
+    const removedCat = createCategory(
+      { householdId, name: 'Legacy', kind: 'expense', icon: '📦', colorToken: '#64748B', sortOrder: 1 },
+      testDb.db,
+    );
+    expect(activeCat.ok && removedCat.ok).toBe(true);
+    if (!activeCat.ok || !removedCat.ok) return;
+
+    const updatedCat = updateCategory(
+      { householdId, categoryId: activeCat.value.id, name: 'Food & Groceries', sortOrder: 2 },
+      testDb.db,
+    );
+    expect(updatedCat).toMatchObject({ ok: true, value: { name: 'Food & Groceries', sortOrder: 2 } });
+
+    const initialBudget = upsertBudget(
+      { householdId, categoryId: activeCat.value.id, monthKey: '2026-11', limitCents: 40_000 },
+      testDb.db,
+    );
+    const updatedBudget = upsertBudget(
+      { householdId, categoryId: activeCat.value.id, monthKey: '2026-11', limitCents: 55_000 },
+      testDb.db,
+    );
+    const removedCatBudget = upsertBudget(
+      { householdId, categoryId: removedCat.value.id, monthKey: '2026-11', limitCents: 20_000 },
+      testDb.db,
+    );
+    expect(initialBudget.ok && updatedBudget.ok && removedCatBudget.ok).toBe(true);
+    if (!updatedBudget.ok || !removedCatBudget.ok) return;
+
+    expect(updatedBudget.value.id).toBe(makeBudgetId(householdId, activeCat.value.id, '2026-11'));
+    expect(updatedBudget.value.limitCents).toBe(55_000);
+
+    const activeList = listActiveBudgetsForMonth(householdId, '2026-11', testDb.db);
+    expect(activeList.ok && activeList.value).toHaveLength(2);
+
+    const nov26 = new Date(2026, 10, 26, 9, 0, 0).getTime();
+    createTransaction(
+      {
+        householdId,
+        actorMemberId: adminId,
+        type: 'expense',
+        categoryId: removedCat.value.id,
+        amountCents: 7_500,
+        title: 'Legacy item',
+        occurredAtMs: nov26,
+      },
+      testDb.db,
+    );
+    softDeleteCategory({ householdId, categoryId: removedCat.value.id }, testDb.db);
+
+    const progress = getBudgetProgressForPeriod(
+      { householdId, referenceDate: { year: 2026, month: 11, day: 26 }, budgetResetDay: 25 },
+      testDb.db,
+    );
+    expect(progress.ok).toBe(true);
+    if (progress.ok) {
+      expect(progress.value.items).toHaveLength(1);
+      expect(progress.value.items[0].category.id).toBe(activeCat.value.id);
+    }
+
+    expect(softDeleteBudget({ householdId, budgetId: updatedBudget.value.id }, testDb.db)).toMatchObject({
+      ok: true,
+    });
+    const restoreBlocked = upsertBudget(
+      { householdId, categoryId: activeCat.value.id, monthKey: '2026-11', limitCents: 60_000 },
+      testDb.db,
+    );
+    expect(restoreBlocked).toMatchObject({ ok: false, error: { code: 'CONSTRAINT_ERROR' } });
+    expect(listActiveCategories(householdId, 'expense', testDb.db)).toMatchObject({
+      ok: true,
+      value: [expect.objectContaining({ id: activeCat.value.id })],
+    });
+  });
+
+  // covers: AC-2, AC-7
+  it('supports loan updates, clamps paid principal at zero, and excludes soft deleted loans and payments', () => {
+    const loan = createLoan(
+      { householdId, name: 'Auto Loan', originalPrincipalCents: 10_000, dueDayOfMonth: 15 },
+      testDb.db,
+    );
+    const secondLoan = createLoan(
+      { householdId, name: 'Phone Plan', originalPrincipalCents: 5_000, dueDayOfMonth: 20 },
+      testDb.db,
+    );
+    expect(loan.ok && secondLoan.ok).toBe(true);
+    if (!loan.ok || !secondLoan.ok) return;
+
+    const updatedLoan = updateLoan(
+      { householdId, loanId: loan.value.id, lender: 'Credit Union', reminderDismissedMonth: '2026-11' },
+      testDb.db,
+    );
+    expect(updatedLoan).toMatchObject({
+      ok: true,
+      value: { lender: 'Credit Union', reminderDismissedMonth: '2026-11' },
+    });
+
+    const nov26 = new Date(2026, 10, 26, 10, 0, 0).getTime();
+    const pay1 = createTransaction(
+      {
+        householdId,
+        actorMemberId: adminId,
+        type: 'loan_payment',
+        loanId: loan.value.id,
+        amountCents: 12_000,
+        title: 'Payoff overpayment',
+        occurredAtMs: nov26,
+      },
+      testDb.db,
+    );
+    const pay2 = createTransaction(
+      {
+        householdId,
+        actorMemberId: adminId,
+        type: 'loan_payment',
+        loanId: loan.value.id,
+        amountCents: 3_000,
+        title: 'Deleted payment',
+        occurredAtMs: nov26,
+      },
+      testDb.db,
+    );
+    expect(pay1.ok && pay2.ok).toBe(true);
+    if (pay2.ok) {
+      softDeleteTransaction({ householdId, transactionId: pay2.value.id }, testDb.db);
+    }
+    softDeleteLoan({ householdId, loanId: secondLoan.value.id }, testDb.db);
+
+    const listed = listLoansWithRemainingPrincipal(householdId, testDb.db);
+    expect(listed.ok).toBe(true);
+    if (listed.ok) {
+      expect(listed.value).toHaveLength(1);
+      expect(listed.value[0].paidPrincipalCents).toBe(12_000);
+      expect(listed.value[0].remainingPrincipalCents).toBe(0);
+    }
+  });
+
+  // covers: AC-1, AC-2, AC-3
+  it('filters transactions, cascades soft delete to linked receipts, and enforces receipt byte and uniqueness constraints', () => {
+    const groceries = createCategory(
+      { householdId, name: 'Groceries', kind: 'expense', icon: '🛒', colorToken: '#34A853', sortOrder: 0 },
+      testDb.db,
+    );
+    expect(groceries.ok).toBe(true);
+    if (!groceries.ok) return;
+
+    const nov26 = new Date(2026, 10, 26, 12, 0, 0).getTime();
+    const wrongKind = createTransaction(
+      {
+        householdId,
+        actorMemberId: adminId,
+        type: 'income',
+        categoryId: groceries.value.id,
+        amountCents: 1_000,
+        title: 'Mismatch',
+        occurredAtMs: nov26,
+      },
+      testDb.db,
+    );
+    expect(wrongKind).toMatchObject({ ok: false, error: { code: 'VALIDATION_ERROR' } });
+
+    const tx = createTransaction(
+      {
+        householdId,
+        actorMemberId: adminId,
+        memberId,
+        type: 'expense',
+        categoryId: groceries.value.id,
+        amountCents: 3_200,
+        title: 'Market Run',
+        occurredAtMs: nov26,
+      },
+      testDb.db,
+    );
+    expect(tx.ok).toBe(true);
+    if (!tx.ok) return;
+
+    const oversizedReceipt = createReceipt(
+      {
+        householdId,
+        transactionId: tx.value.id,
+        merchant: 'MegaMart',
+        currencyCode: 'USD',
+        totalCents: 3_200,
+        lineItems: [
+          {
+            description: 'x'.repeat(32_769),
+            quantity: 1,
+            unitPriceCents: 3_200,
+            totalCents: 3_200,
+          },
+        ],
+      },
+      testDb.db,
+    );
+    expect(oversizedReceipt).toMatchObject({ ok: false, error: { code: 'VALIDATION_ERROR' } });
+
+    const receipt = createReceipt(
+      {
+        householdId,
+        transactionId: tx.value.id,
+        merchant: 'MegaMart',
+        currencyCode: 'usd',
+        totalCents: 3_200,
+        lineItems: [],
+        localImageUri: 'file:///local/one.jpg',
+        ocrRawText: 'PRIVATE OCR',
+      },
+      testDb.db,
+    );
+    expect(receipt.ok).toBe(true);
+    if (!receipt.ok) return;
+
+    // Partial unique index rejects a second active receipt on the same transaction.
+    const dupReceipt = createReceipt(
+      {
+        householdId,
+        transactionId: tx.value.id,
+        merchant: 'Duplicate',
+        currencyCode: 'USD',
+        totalCents: 3_200,
+        lineItems: [],
+      },
+      testDb.db,
+    );
+    expect(dupReceipt).toMatchObject({ ok: false, error: { code: 'CONSTRAINT_ERROR' } });
+
+    const updatedReceipt = updateReceipt(
+      {
+        householdId,
+        receiptId: receipt.value.id,
+        merchant: 'MegaMart Express',
+        ocrRawText: 'UPDATED OCR',
+      },
+      testDb.db,
+    );
+    expect(updatedReceipt).toMatchObject({
+      ok: true,
+      value: { merchant: 'MegaMart Express', ocrRawText: 'UPDATED OCR' },
+    });
+    expect(getReceiptByTransactionId({ householdId, transactionId: tx.value.id }, testDb.db)).toMatchObject({
+      ok: true,
+      value: { id: receipt.value.id, merchant: 'MegaMart Express' },
+    });
+
+    const filtered = listTransactions(
+      { householdId, memberId, type: 'expense', hasReceipt: true },
+      testDb.db,
+    );
+    expect(filtered.ok && filtered.value).toHaveLength(1);
+
+    const txUpdated = updateTransaction(
+      { householdId, transactionId: tx.value.id, title: 'Market Run Edited', amountCents: 3_500 },
+      testDb.db,
+    );
+    expect(txUpdated).toMatchObject({ ok: true, value: { title: 'Market Run Edited', amountCents: 3_500 } });
+
+    // Soft-deleting the transaction cascades to the active linked receipt.
+    const txDeleted = softDeleteTransaction({ householdId, transactionId: tx.value.id }, testDb.db);
+    expect(txDeleted).toMatchObject({ ok: true, value: { hasReceipt: false } });
+    expect(getReceiptByTransactionId({ householdId, transactionId: tx.value.id }, testDb.db)).toMatchObject({
+      ok: true,
+      value: null,
+    });
+    expect(listActiveMembers(householdId, testDb.db).ok).toBe(true);
+    expect(getActiveMemberByUserId('uid-admin', testDb.db)).toMatchObject({
+      ok: true,
+      value: { id: adminId },
+    });
   });
 });

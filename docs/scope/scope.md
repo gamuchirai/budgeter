@@ -48,8 +48,8 @@ Define core entities (households, members, categories, budgets, loans, transacti
   - [x] Cloud Functions household callables & Firestore Security Rules (AC-9, AC-10)
   - [x] Typed local repositories, outbox enqueueing, and dynamic period and loan queries (AC-2, AC-7)
   - [x] Sync engine, poison pill isolation, per collection cursors, listeners, and `useSyncStore` (AC-3, AC-4, AC-5, AC-6, AC-8)
-- [ ] Verify it: `/check verify data model & local sync`
-- [ ] Test it: `/test data model & local sync`
+- [x] Verify it: `/check verify data model & local sync`
+- [x] Test it: `/test data model & local sync`
 Spec [0003](../specs/0003-data-model-local-sync/index.md) · code in `src/`, `drizzle/`, `functions/`, `firestore.rules`
 
 ### 4. Design system & UI foundation · in-progress

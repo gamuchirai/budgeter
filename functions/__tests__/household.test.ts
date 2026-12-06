@@ -244,4 +244,76 @@ describe('household Cloud Functions handlers', () => {
     )?.data;
     expect(typeof removedMemberDoc?.deletedAtMs).toBe('number');
   });
+
+  // covers: AC-9
+  it('validates inputs, enforces authentication across callables, and allows admin removal of another member', async () => {
+    const { db, store } = createInMemoryFirestore();
+
+    await expect(handleJoinHouseholdByCode(db, undefined, {})).rejects.toMatchObject({
+      code: 'unauthenticated',
+    });
+    await expect(handleRotateInviteCode(db, undefined, {})).rejects.toMatchObject({
+      code: 'unauthenticated',
+    });
+    await expect(handleRemoveMember(db, undefined, {})).rejects.toMatchObject({
+      code: 'unauthenticated',
+    });
+
+    await expect(
+      handleCreateHousehold(db, 'uid-1', {
+        name: 'Bad Reset',
+        baseCurrency: 'USD',
+        budgetResetDay: 29,
+        displayName: 'Alex',
+        avatarColor: '#34A853',
+      }),
+    ).rejects.toMatchObject({ code: 'invalid-argument' });
+
+    const created = await handleCreateHousehold(db, 'uid-1', {
+      name: 'Hearth Family',
+      baseCurrency: 'USD',
+      budgetResetDay: 1,
+      displayName: 'Alex',
+      avatarColor: '#34A853',
+    });
+
+    // Verify exact 11 prototype default categories (7 expense + 4 income).
+    const categoryEntries = Array.from(store.entries())
+      .filter(([p]) => p.startsWith(`households/${created.householdId}/categories/`))
+      .map(([, v]) => v.data);
+    expect(categoryEntries.filter((c) => c.kind === 'expense')).toHaveLength(7);
+    expect(categoryEntries.filter((c) => c.kind === 'income')).toHaveLength(4);
+    expect(categoryEntries.every((c) => c.isDefault === true && c.lastOutboxId === null)).toBe(true);
+
+    // Caller already belonging to a household cannot join another.
+    await expect(
+      handleJoinHouseholdByCode(db, 'uid-1', {
+        inviteCode: created.inviteCode,
+        displayName: 'Alex',
+        avatarColor: '#34A853',
+      }),
+    ).rejects.toMatchObject({ code: 'already-exists' });
+
+    const joined = await handleJoinHouseholdByCode(db, 'uid-2', {
+      inviteCode: `  ${created.inviteCode.toLowerCase()} `,
+      displayName: 'Sam',
+      avatarColor: '#3B82F6',
+    });
+
+    // Admin removes another member (not self).
+    const removed = await handleRemoveMember(db, 'uid-1', {
+      householdId: created.householdId,
+      memberId: joined.memberId,
+    });
+    expect(removed.removedMemberId).toBe(joined.memberId);
+    expect(store.has('users/uid-2')).toBe(false);
+
+    // Re-removing the already soft-deleted member returns not-found.
+    await expect(
+      handleRemoveMember(db, 'uid-1', {
+        householdId: created.householdId,
+        memberId: joined.memberId,
+      }),
+    ).rejects.toMatchObject({ code: 'not-found' });
+  });
 });

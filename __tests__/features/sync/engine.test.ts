@@ -29,6 +29,7 @@ import * as schema from '../../../src/db/schema';
 import { upsertBudget } from '../../../src/features/budgets/repository';
 import { createCategory } from '../../../src/features/categories/repository';
 import { updateHouseholdSettings } from '../../../src/features/households/repository';
+import { createLoan } from '../../../src/features/loans/repository';
 import { createReceipt } from '../../../src/features/receipts/repository';
 import {
   computeNextRetryAtMs,
@@ -42,7 +43,11 @@ import type {
   UserLookupRecord,
 } from '../../../src/features/sync/firestore-gateway';
 import { useSyncStore } from '../../../src/features/sync/store';
-import { createTransaction, updateTransaction } from '../../../src/features/transactions/repository';
+import {
+  createTransaction,
+  softDeleteTransaction,
+  updateTransaction,
+} from '../../../src/features/transactions/repository';
 import { generateUuid } from '../../../src/lib/uuid';
 import { createTestSqliteDb } from '../../helpers/sqlite-test-db';
 
@@ -556,5 +561,267 @@ describe('syncEngine and useSyncStore', () => {
     expect(testDb.db.select().from(schema.syncState).all()).toHaveLength(0);
     expect(useSyncStore.getState().syncStatus).toBe('idle');
     expect(useSyncStore.getState().pendingCount).toBe(0);
+  });
+
+  // covers: AC-5
+  it('pulls incrementally from per-collection cursors and keeps newer local edits under LWW', async () => {
+    const cat = createCategory(
+      { householdId, name: 'Groceries', kind: 'expense', icon: '🛒', colorToken: '#34A853', sortOrder: 0 },
+      testDb.db,
+    );
+    expect(cat.ok).toBe(true);
+    if (!cat.ok) return;
+
+    // Newer local budget edit must win LWW against stale remote budget.
+    const localBudget = upsertBudget(
+      { householdId, categoryId: cat.value.id, monthKey: '2026-11', limitCents: 60_000 },
+      testDb.db,
+    );
+    expect(localBudget.ok).toBe(true);
+    if (!localBudget.ok) return;
+
+    testDb.db
+      .insert(schema.syncState)
+      .values({
+        key: 'cursor:budgets',
+        cursorMs: baseNow + 1000,
+        lastSyncedAtMs: baseNow + 1000,
+        bootstrapComplete: true,
+        schemaVersion: 1,
+      })
+      .run();
+
+    const queriedCursors: Array<{ col: SyncCollectionName; since: number | null }> = [];
+    const gateway = createMockGateway({
+      getUserLookup: jest.fn(async () => ({ householdId, memberId: adminId })),
+      queryCollection: jest.fn(async (_hid, col, since) => {
+        queriedCursors.push({ col, since });
+        if (col === 'budgets') {
+          return [
+            {
+              id: localBudget.value.id,
+              data: {
+                id: localBudget.value.id,
+                householdId,
+                categoryId: cat.value.id,
+                monthKey: '2026-11',
+                limitCents: 25_000,
+                createdAtMs: localBudget.value.createdAtMs,
+                updatedAtMs: localBudget.value.updatedAtMs - 1000,
+                deletedAtMs: null,
+                serverUpdatedAt: baseNow + 9000,
+              },
+            },
+          ];
+        }
+        return [];
+      }),
+    });
+
+    const engine = createSyncEngine({
+      db: testDb.db,
+      getGateway: async () => gateway,
+      now: () => baseNow + 12_000,
+    });
+
+    const res = await engine.pullChanges(householdId, uid);
+    expect(res.ok).toBe(true);
+    expect(queriedCursors.find((q) => q.col === 'budgets')?.since).toBe(baseNow + 1000);
+
+    const keptBudget = testDb.db
+      .select()
+      .from(schema.budgets)
+      .where(eq(schema.budgets.id, localBudget.value.id))
+      .get();
+    expect(keptBudget?.limitCents).toBe(60_000);
+
+    // Pending local outbox row remains queued because local won LWW.
+    const pendingBudgetOutbox = testDb.db
+      .select()
+      .from(schema.syncOutbox)
+      .where(eq(schema.syncOutbox.entityId, localBudget.value.id))
+      .all();
+    expect(pendingBudgetOutbox).toHaveLength(1);
+    expect(useSyncStore.getState().lastSyncedAtMs).toBe(baseNow + 12_000);
+  });
+
+  // covers: AC-3, AC-4, AC-6
+  it('isolates invalid outbox payloads, withholds children, and flushes soft deletes as tombstone updates', async () => {
+    const cat = createCategory(
+      { householdId, name: 'Dining', kind: 'expense', icon: '🍽️', colorToken: '#F26D5B', sortOrder: 0 },
+      testDb.db,
+    );
+    expect(cat.ok).toBe(true);
+    if (!cat.ok) return;
+
+    const tx = createTransaction(
+      {
+        householdId,
+        actorMemberId: adminId,
+        type: 'expense',
+        categoryId: cat.value.id,
+        amountCents: 1800,
+        title: 'Cafe',
+        occurredAtMs: baseNow,
+      },
+      testDb.db,
+    );
+    expect(tx.ok).toBe(true);
+    if (!tx.ok) return;
+
+    softDeleteTransaction({ householdId, transactionId: tx.value.id }, testDb.db);
+
+    const badLoanId = generateUuid();
+    testDb.db
+      .insert(schema.syncOutbox)
+      .values({
+        id: generateUuid(),
+        entityType: 'loan',
+        entityId: badLoanId,
+        householdId,
+        op: 'upsert',
+        payloadJson: '{invalid-json',
+        clientUpdatedAtMs: baseNow,
+        attempts: 0,
+        status: 'pending',
+        lastError: null,
+        nextRetryAtMs: null,
+        createdAtMs: baseNow,
+      })
+      .run();
+
+    const committedBatches: RemoteBatchOperation[][] = [];
+    const gateway = createMockGateway({
+      commitBatch: jest.fn(async (ops) => {
+        committedBatches.push([...ops]);
+      }),
+    });
+
+    const engine = createSyncEngine({
+      db: testDb.db,
+      getGateway: async () => gateway,
+      now: () => baseNow + 2000,
+    });
+
+    const res = await engine.flushOutbox(householdId);
+    expect(res.ok).toBe(true);
+    expect(committedBatches).toHaveLength(1);
+    const txOp = committedBatches[0].find((op) => op.entityId === tx.value.id);
+    expect(txOp?.data.deletedAtMs).not.toBeNull();
+
+    const failedLoanRow = testDb.db
+      .select()
+      .from(schema.syncOutbox)
+      .where(eq(schema.syncOutbox.entityId, badLoanId))
+      .get();
+    expect(failedLoanRow?.status).toBe('failed');
+    expect(useSyncStore.getState().failedCount).toBe(1);
+    expect(useSyncStore.getState().syncStatus).toBe('error');
+  });
+
+  // covers: AC-8
+  it('drains an active sync lock before truncating all 9 tables during wipeLocalData', async () => {
+    const cat = createCategory(
+      { householdId, name: 'Health', kind: 'expense', icon: '🩺', colorToken: '#10B981', sortOrder: 0 },
+      testDb.db,
+    );
+    const loan = createLoan(
+      { householdId, name: 'Student', originalPrincipalCents: 50_000, dueDayOfMonth: 5 },
+      testDb.db,
+    );
+    expect(cat.ok && loan.ok).toBe(true);
+    if (!cat.ok || !loan.ok) return;
+
+    upsertBudget({ householdId, categoryId: cat.value.id, monthKey: '2026-11', limitCents: 10_000 }, testDb.db);
+    const tx = createTransaction(
+      {
+        householdId,
+        actorMemberId: adminId,
+        type: 'expense',
+        categoryId: cat.value.id,
+        amountCents: 900,
+        title: 'Pharmacy',
+        occurredAtMs: baseNow,
+      },
+      testDb.db,
+    );
+    expect(tx.ok).toBe(true);
+    if (tx.ok) {
+      createReceipt(
+        {
+          householdId,
+          transactionId: tx.value.id,
+          merchant: 'CVS',
+          currencyCode: 'USD',
+          totalCents: 900,
+          lineItems: [],
+        },
+        testDb.db,
+      );
+    }
+    testDb.db
+      .insert(schema.syncState)
+      .values({ key: 'bootstrap', cursorMs: 1, lastSyncedAtMs: 1, bootstrapComplete: true, schemaVersion: 1 })
+      .run();
+
+    const events: string[] = [];
+    let releasePull!: () => void;
+    const pullGate = new Promise<void>((resolve) => {
+      releasePull = resolve;
+    });
+    const unsub = jest.fn(() => {
+      events.push('detached');
+    });
+
+    const gateway = createMockGateway({
+      getUserLookup: jest.fn(async () => {
+        events.push('pull_started');
+        await pullGate;
+        events.push('pull_finished');
+        return { householdId, memberId: adminId };
+      }),
+      subscribeUserLookup: jest.fn(() => unsub),
+      subscribeHouseholdDoc: jest.fn(() => unsub),
+      subscribeCollection: jest.fn(() => unsub),
+    });
+
+    const engine = createSyncEngine({ db: testDb.db, getGateway: async () => gateway });
+    await engine.startListeners(householdId, uid);
+    const activePull = engine.pullChanges(householdId, uid);
+    await new Promise((resolve) => setTimeout(resolve, 15));
+
+    const wipePromise = engine.wipeLocalData().then((res) => {
+      events.push('wiped');
+      return res;
+    });
+    await new Promise((resolve) => setTimeout(resolve, 15));
+    expect(events).toEqual(['pull_started', ...Array(8).fill('detached')]);
+
+    releasePull();
+    await activePull;
+    const wipeRes = await wipePromise;
+    expect(wipeRes.ok).toBe(true);
+    expect(events).toEqual([
+      'pull_started',
+      ...Array(8).fill('detached'),
+      'pull_finished',
+      'wiped',
+    ]);
+
+    expect(testDb.db.select().from(schema.households).all()).toHaveLength(0);
+    expect(testDb.db.select().from(schema.members).all()).toHaveLength(0);
+    expect(testDb.db.select().from(schema.categories).all()).toHaveLength(0);
+    expect(testDb.db.select().from(schema.budgets).all()).toHaveLength(0);
+    expect(testDb.db.select().from(schema.loans).all()).toHaveLength(0);
+    expect(testDb.db.select().from(schema.transactions).all()).toHaveLength(0);
+    expect(testDb.db.select().from(schema.receipts).all()).toHaveLength(0);
+    expect(testDb.db.select().from(schema.syncOutbox).all()).toHaveLength(0);
+    expect(testDb.db.select().from(schema.syncState).all()).toHaveLength(0);
+    expect(useSyncStore.getState()).toMatchObject({
+      syncStatus: 'idle',
+      pendingCount: 0,
+      failedCount: 0,
+      lastSyncedAtMs: null,
+    });
   });
 });
