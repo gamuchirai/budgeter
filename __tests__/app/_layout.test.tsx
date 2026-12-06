@@ -1,9 +1,13 @@
 /// <reference types="jest" />
-import { render, waitFor } from '@testing-library/react-native';
+import { act, render, screen, waitFor } from '@testing-library/react-native';
+import { useFonts } from 'expo-font';
 import * as SplashScreen from 'expo-splash-screen';
 import type { ReactNode } from 'react';
+import { Text } from 'react-native';
 
-const mockStack = jest.fn((_props: Record<string, unknown>) => null);
+import { useThemeFont } from '../../src/theme/font-context';
+
+const mockStack = jest.fn((_props: Record<string, unknown>): ReactNode => null);
 const mockGestureHandlerRootView = jest.fn(
   ({ children }: { children?: ReactNode }) => <>{children}</>
 );
@@ -24,15 +28,41 @@ jest.mock('react-native-gesture-handler', () => ({
   }) => mockGestureHandlerRootView(props),
 }));
 
-import RootLayout from '../../src/app/_layout';
+jest.mock('expo-font', () => ({
+  useFonts: jest.fn(() => [true, null]),
+}));
+
+jest.mock('@expo-google-fonts/manrope', () => ({
+  Manrope_700Bold: 1,
+  Manrope_800ExtraBold: 2,
+}));
+
+jest.mock('@expo-google-fonts/inter', () => ({
+  Inter_400Regular: 3,
+  Inter_500Medium: 4,
+  Inter_600SemiBold: 5,
+  Inter_700Bold: 6,
+}));
+
+import RootLayout, { FONT_LOAD_TIMEOUT_MS } from '../../src/app/_layout';
 
 const preventAutoHideCallsOnImport = (
   SplashScreen.preventAutoHideAsync as jest.Mock
 ).mock.calls.length;
 
+function FontFallbackProbe() {
+  const { fontFallback } = useThemeFont();
+  return <Text testID="font-fallback-state">{String(fontFallback)}</Text>;
+}
+
 describe('RootLayout', () => {
-  // covers: REQ-1, REQ-2
-  it('prevents splash auto hide on module load and hides it after mount', async () => {
+  beforeEach(() => {
+    jest.useRealTimers();
+    (useFonts as jest.Mock).mockReturnValue([true, null]);
+  });
+
+  // covers: REQ-1, REQ-2, AC-3
+  it('prevents splash auto hide on module load and hides it when fonts load', async () => {
     expect(preventAutoHideCallsOnImport).toBe(1);
 
     await render(<RootLayout />);
@@ -56,5 +86,40 @@ describe('RootLayout', () => {
         screenOptions: { headerShown: false },
       })
     );
+  });
+
+  // covers: AC-3
+  it('hides splash immediately and enables fontFallback when useFonts returns an error', async () => {
+    (useFonts as jest.Mock).mockReturnValue([false, new Error('font load failed')]);
+    mockStack.mockImplementationOnce(() => <FontFallbackProbe />);
+
+    await render(<RootLayout />);
+
+    await waitFor(() => {
+      expect(SplashScreen.hideAsync).toHaveBeenCalledTimes(1);
+      expect(screen.getByTestId('font-fallback-state')).toHaveTextContent('true');
+    });
+  });
+
+  // covers: AC-3
+  it('hides splash and switches to fontFallback after 2000ms timeout', async () => {
+    jest.useFakeTimers();
+    (useFonts as jest.Mock).mockReturnValue([false, null]);
+    mockStack.mockImplementation(() => <FontFallbackProbe />);
+
+    await render(<RootLayout />);
+
+    expect(SplashScreen.hideAsync).not.toHaveBeenCalled();
+    expect(screen.getByTestId('font-fallback-state')).toHaveTextContent('false');
+
+    await act(async () => {
+      jest.advanceTimersByTime(FONT_LOAD_TIMEOUT_MS);
+    });
+
+    expect(SplashScreen.hideAsync).toHaveBeenCalledTimes(1);
+    expect(screen.getByTestId('font-fallback-state')).toHaveTextContent('true');
+
+    mockStack.mockReset();
+    mockStack.mockImplementation(() => null);
   });
 });

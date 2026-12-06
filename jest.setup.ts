@@ -1,0 +1,143 @@
+/// <reference types="jest" />
+import type { ReactNode } from 'react';
+
+jest.doMock('react-native-reanimated', () => {
+  const r = require('react');
+  const { View } = require('react-native');
+
+  return {
+    __esModule: true,
+    default: {
+      View,
+      createAnimatedComponent: (Component: unknown) => Component,
+    },
+    View,
+    useSharedValue: <T,>(initialValue: T) => {
+      const ref = r.useRef({ value: initialValue });
+      return ref.current;
+    },
+    useAnimatedStyle: (updater: () => Record<string, unknown>) => updater(),
+    useReducedMotion: () => false,
+    withTiming: <T,>(toValue: T) => toValue,
+    withSpring: <T,>(toValue: T) => toValue,
+    interpolateColor: (
+      value: number,
+      _inputRange: readonly number[],
+      outputRange: readonly string[]
+    ) => (value >= 0.5 ? outputRange[1] : outputRange[0]),
+  };
+});
+
+jest.doMock('react-native-safe-area-context', () => {
+  const { createElement, Fragment } = require('react');
+  const { View } = require('react-native');
+  const insets = { top: 44, bottom: 34, left: 0, right: 0 };
+
+  return {
+    SafeAreaProvider: ({ children }: { children?: ReactNode }) =>
+      createElement(Fragment, null, children),
+    SafeAreaView: ({
+      children,
+      ...props
+    }: {
+      children?: ReactNode;
+      [key: string]: unknown;
+    }) => createElement(View, props, children),
+    useSafeAreaInsets: jest.fn(() => insets),
+  };
+});
+
+jest.doMock('expo-blur', () => {
+  const { createElement } = require('react');
+  const { View } = require('react-native');
+
+  return {
+    BlurView: ({
+      children,
+      ...props
+    }: {
+      children?: ReactNode;
+      [key: string]: unknown;
+    }) => createElement(View, { testID: 'expo-blur-view', ...props }, children),
+  };
+});
+
+jest.doMock('expo-linear-gradient', () => {
+  const { createElement } = require('react');
+  const { View } = require('react-native');
+
+  return {
+    LinearGradient: ({
+      children,
+      ...props
+    }: {
+      children?: ReactNode;
+      [key: string]: unknown;
+    }) =>
+      createElement(
+        View,
+        { testID: 'expo-linear-gradient', ...props },
+        children
+      ),
+  };
+});
+
+jest.doMock('react-native-svg', () => {
+  const { createElement } = require('react');
+  const { View } = require('react-native');
+  const createMockSvg =
+    (name: string) =>
+    ({ children, ...props }: { children?: ReactNode; [key: string]: unknown }) =>
+      createElement(View, { testID: `svg-${name}`, ...props }, children);
+
+  return {
+    __esModule: true,
+    default: createMockSvg('Svg'),
+    Svg: createMockSvg('Svg'),
+    Path: createMockSvg('Path'),
+    Circle: createMockSvg('Circle'),
+    Rect: createMockSvg('Rect'),
+    Line: createMockSvg('Line'),
+    Polyline: createMockSvg('Polyline'),
+    Polygon: createMockSvg('Polygon'),
+    G: createMockSvg('G'),
+  };
+});
+
+jest.doMock('lucide-react-native', () => {
+  const { createElement } = require('react');
+  const { View } = require('react-native');
+
+  return new Proxy(
+    {},
+    {
+      get: (_target, prop) => {
+        if (prop === '__esModule') {
+          return true;
+        }
+        return function MockLucideIcon(props: Record<string, unknown>) {
+          return createElement(View, {
+            testID: `lucide-${String(prop)}`,
+            ...props,
+          });
+        };
+      },
+    }
+  );
+});
+
+jest.mock('expo-font', () => ({
+  useFonts: jest.fn(() => [true, null]),
+}));
+
+jest.mock('@expo-google-fonts/manrope', () => ({
+  Manrope_700Bold: 1,
+  Manrope_800ExtraBold: 2,
+}));
+
+jest.mock('@expo-google-fonts/inter', () => ({
+  Inter_400Regular: 3,
+  Inter_500Medium: 4,
+  Inter_600SemiBold: 5,
+  Inter_700Bold: 6,
+}));

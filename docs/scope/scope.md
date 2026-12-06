@@ -56,14 +56,14 @@ Spec [0003](../specs/0003-data-model-local-sync/index.md) · code in `src/`, `dr
 Translate all visual tokens from `Hearth - Family Finance Prototype.html` (palette, typography scale, tabular figures, spacing, radii, shadows, and glass bar) into reusable theme tokens and base UI primitives.
 **Done when:** `design.md` records every token and base components render crisply with 44pt minimum touch targets and tabular numbers.
 - [x] Design it (spec): `/architect design system & UI foundation`
-- [ ] Build it: /develop design system & UI foundation
-  - [ ] Document tokens in `design.md`, install fonts and icon packages, and wire the JSON/TypeScript token bridge (AC-1, AC-2, AC-8)
-  - [ ] Stand up local font loading with 2000ms fallback, core primitives, and the dev showcase route (AC-3, AC-4, AC-6, AC-9)
-  - [ ] Build interactive input, selection, glass bar, gradient hero, progress, and toast primitives (AC-5, AC-6, AC-7, AC-8)
-  - [ ] Add Jest mocks and RNTL tests for tokens, touch targets, tabular digits, and platform fallbacks (AC-2 to AC-9)
+- [x] Build it: /develop design system & UI foundation
+  - [x] Document tokens in `design.md`, install fonts and icon packages, and wire the JSON/TypeScript token bridge (AC-1, AC-2, AC-8)
+  - [x] Stand up local font loading with 2000ms fallback, core primitives, and the dev showcase route (AC-3, AC-4, AC-6, AC-9)
+  - [x] Build interactive input, selection, glass bar, gradient hero, progress, and toast primitives (AC-5, AC-6, AC-7, AC-8)
+  - [x] Add Jest mocks and RNTL tests for tokens, touch targets, tabular digits, and platform fallbacks (AC-2 to AC-9)
 - [ ] Verify it: /check verify design system & UI foundation
 - [ ] Test it: /test design system & UI foundation
-Spec [0002](../specs/0002-design-system-ui-foundation/index.md)
+Spec [0002](../specs/0002-design-system-ui-foundation/index.md) · code in `design.md`, `src/theme/`, `src/components/ui/`, `src/app/`
 
 ## Slice 1: Walking skeleton & home loop
 
