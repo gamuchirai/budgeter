@@ -1,6 +1,6 @@
 "use strict";
 Object.defineProperty(exports, "__esModule", { value: true });
-exports.health = void 0;
+exports.removeMember = exports.rotateInviteCode = exports.joinHouseholdByCode = exports.createHousehold = exports.health = void 0;
 const app_1 = require("firebase-admin/app");
 const v2_1 = require("firebase-functions/v2");
 const https_1 = require("firebase-functions/v2/https");
@@ -18,4 +18,9 @@ exports.health = (0, https_1.onRequest)((_req, res) => {
         modelFallbackConfigured: Boolean(process.env.GEMINI_MODEL_FALLBACK),
     });
 });
+var index_js_1 = require("./household/index.js");
+Object.defineProperty(exports, "createHousehold", { enumerable: true, get: function () { return index_js_1.createHousehold; } });
+Object.defineProperty(exports, "joinHouseholdByCode", { enumerable: true, get: function () { return index_js_1.joinHouseholdByCode; } });
+Object.defineProperty(exports, "rotateInviteCode", { enumerable: true, get: function () { return index_js_1.rotateInviteCode; } });
+Object.defineProperty(exports, "removeMember", { enumerable: true, get: function () { return index_js_1.removeMember; } });
 //# sourceMappingURL=index.js.map
