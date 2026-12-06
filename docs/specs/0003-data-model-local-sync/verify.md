@@ -1,0 +1,25 @@
+# Verify: Data model and local sync · spec 0003 · updated 2026-12-06
+_Steps derived from spec 0003 acceptance criteria and value sourcing rules. `/check verify` runs these; `/test` locks the durable ones._
+
+## UI / manual
+- [ ] Run Firebase Local Emulator Suite (`firebase emulators:start --only auth,functions,firestore`) and call `createHousehold` as an authenticated user → verify `households/{id}`, `members/{memberId}` (`role: 'admin'`), 11 deterministic `categories` (`isDefault: true`), `users/{uid}`, and `invites/{code}` (6 characters from `ABCDEFGHJKLMNPQRSTUVWXYZ23456789`) exist with `serverUpdatedAt` and `lastOutboxId: null` → AC-9
+- [ ] Call `joinHouseholdByCode` with a lowercase invite code as a second user, `rotateInviteCode` as admin, and `removeMember` on a member and on the last active admin → verify lowercase codes normalize, old `invites/{oldCode}` is deleted, `users/{targetUid}` is removed, and last admin self removal returns `failed-precondition` → AC-9
+- [ ] Exercise `firestore.rules` in the Local Emulator Suite as owner, active household member, admin, and non member → verify owner only `get` on `users/{uid}`, zero client access on `invites/{code}`, admin only updates on household settings, `createdByMemberId == callerMemberId` on transaction create, rejection of `localImageUri` and `ocrRawText` keys, `lineItemsJson` cap at `32768` bytes, idempotent retry equality on `lastOutboxId`, and blocked restoration of soft deleted docs → AC-10
+- [ ] Trigger `wipeLocalData()` (or delete `users/{uid}` while listeners run) on a device or emulator session → verify listeners detach, active sync finishes before truncation, all 9 SQLite tables become empty, and `useSyncStore` resets to `idle` with zero counts → AC-8
+
+## Commands
+- [ ] `npm run lint && npm run typecheck && npx jest` → mobile lint, strict TypeScript check, and all 10 Jest suites (31 tests covering pure JS UUIDv4, `ensureFirestoreReady()` with `persistence: false`, Drizzle `.sql` schema execution in real SQLite, partial unique indexes, `hasReceipt` coupling, `budgetResetDay` period window math, all time loan payoff, outbox coalescing, 500 op `WriteBatch` chunking, poison pill isolation, backoff, LWW merge, and fenced wipe) pass → AC-1, AC-2, AC-3, AC-4, AC-5, AC-6, AC-7, AC-8
+- [ ] `npm --prefix functions run lint && npm --prefix functions run typecheck && npm --prefix functions run build && (cd functions && npx jest)` → Cloud Functions lint, strict TypeScript check, build, and all 3 Jest suites (15 tests covering `createHousehold`, `joinHouseholdByCode`, `rotateInviteCode`, and `removeMember`) pass → AC-9
+- [ ] Verify value sourcing edge cases in Jest or emulator: rapid repeated local edits advance `updatedAtMs` via `Math.max(Date.now(), existingUpdatedAtMs + 1)`, retry backoff follows `Date.now() + Math.min(300000, 2000 * (2 ** attempts))`, `budgetResetDay = 25` maps `{ year: 2026, month: 11, day: 26 }` to `[Nov 25, Dec 25)` (`2026-11`) and `{ year: 2026, month: 1, day: 10 }` to `[Dec 25, Jan 25)` (`2025-12`), category spent excludes soft deleted categories and `loan_payment`, household/member spent includes `expense` plus `loan_payment` and removed members' history, and loan remaining principal sums all time `loan_payment` rows → AC-4, AC-6, AC-7
+
+## Acceptance-criteria coverage
+- AC-1 (9 tables, partial unique indexes, composite indexes) covered by Drizzle SQL migration execution and repository constraint tests
+- AC-2 (WAL mode, migrations, typed `Result` repositories, `hasReceipt` coupling, atomic outbox) covered by `client.test.ts` and `repositories-and-queries.test.ts`
+- AC-3 (`ensureFirestoreReady()` with `persistence: false`, pure JS UUIDv4, `zod` schemas) covered by `firebase.test.ts`, `uuid-and-period.test.ts`, and `engine.test.ts`
+- AC-4 (`in_flight` recovery, coalescing, 500 op `WriteBatch`, partial updates, soft delete updates, `lastOutboxId`, stripped receipts, `useSyncStore`) covered by `engine.test.ts`
+- AC-5 (bootstrap, listeners, per collection cursors, LWW merge discarding obsolete outbox rows, preserved receipt local fields, `users/{uid}` eviction) covered by `engine.test.ts`
+- AC-6 (per row poison pill fallback, child withholding, `paused_auth`, exponential backoff) covered by `engine.test.ts`
+- AC-7 (half open `budgetResetDay` calendar bounds, category spent, household/member spent, all time loan remaining principal) covered by `uuid-and-period.test.ts` and `repositories-and-queries.test.ts`
+- AC-8 (fenced `wipeLocalData()`, listener detach, epoch drain, 9 table truncation, `useSyncStore` reset) covered by `client.test.ts` and `engine.test.ts`
+- AC-9 (4 Cloud Functions v2 household callables, 11 default categories, CSPRNG invite code, `users/{uid}` and `invites/{code}` cleanup) covered by `household.test.ts` plus emulator manual step
+- AC-10 (`firestore.rules` and `firestore.indexes.json` wired in `firebase.json`) authored in `firestore.rules`; requires Firebase Local Emulator Suite manual/automated run for live rule evaluation
