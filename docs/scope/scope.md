@@ -13,7 +13,7 @@ _These are recommendations to keep your build orderly, not requirements. Skip an
 |---|---|---|---|
 | 1 | Stack & architecture | Foundation | in-progress |
 | 2 | Coding standards & tooling | Foundation | planned |
-| 3 | Data model & local sync | Foundation | planned |
+| 3 | Data model & local sync | Foundation | in-progress |
 | 4 | Design system & UI foundation | Foundation | in-progress |
 | 5 | Authentication & household onboarding | Slice 1 | planned |
 | 6 | Navigation shell & home dashboard | Slice 1 | planned |
@@ -39,10 +39,18 @@ Capture project conventions and install formatting, linting, and commit checks f
 **Done when:** root `AGENTS.md` reflects the real stack, and lint, format, and typecheck commands run clean.
 - [ ] Capture conventions + tooling choices: `/audit`
 
-### 3. Data model & local sync · needs a decision
+### 3. Data model & local sync · in-progress
 Define core entities (households, members, categories, budgets, loans, transactions, receipts, line items), integer money units, and the local cache plus outbox sync contract.
 **Done when:** local and remote schemas support offline writes, idempotent sync, and household access rules without breaking migrations.
-- [ ] Design it (spec): `/architect data model & local sync`
+- [x] Design it (spec): `/architect data model & local sync`
+- [ ] Build it: `/develop data model & local sync`
+  - [ ] Client init, Drizzle SQLite schema, migrations, and wipe helper (AC-1, AC-2, AC-3, AC-8)
+  - [ ] Cloud Functions household callables & Firestore Security Rules (AC-9, AC-10)
+  - [ ] Typed local repositories, outbox enqueueing, and dynamic period and loan queries (AC-2, AC-7)
+  - [ ] Sync engine, poison pill isolation, per collection cursors, listeners, and `useSyncStore` (AC-3, AC-4, AC-5, AC-6, AC-8)
+- [ ] Verify it: `/check verify data model & local sync`
+- [ ] Test it: `/test data model & local sync`
+Spec [0003](../specs/0003-data-model-local-sync/index.md)
 
 ### 4. Design system & UI foundation · in-progress
 Translate all visual tokens from `Hearth - Family Finance Prototype.html` (palette, typography scale, tabular figures, spacing, radii, shadows, and glass bar) into reusable theme tokens and base UI primitives.
