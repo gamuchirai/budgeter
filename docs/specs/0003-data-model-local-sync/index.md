@@ -1,7 +1,7 @@
 # 0003. Data model and local sync
 
 **Date**: 2026-12-06
-**Status**: Proposed
+**Status**: In Progress
 
 ## Summary
 
