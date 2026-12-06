@@ -1,10 +1,122 @@
-import { drizzle } from 'drizzle-orm/expo-sqlite';
-import { openDatabaseSync } from 'expo-sqlite';
+import { drizzle, type ExpoSQLiteDatabase } from 'drizzle-orm/expo-sqlite';
+import { migrate } from 'drizzle-orm/expo-sqlite/migrator';
+import { openDatabaseSync, type SQLiteDatabase } from 'expo-sqlite';
+import migrations from '../../drizzle/migrations';
+import { ok, storageErr, type Result, type StorageError } from '../lib/result';
+import * as schema from './schema';
 
 const DATABASE_NAME = 'hearth.db';
+
+export type HearthDatabase = ExpoSQLiteDatabase<typeof schema>;
 
 export const sqlite = openDatabaseSync(DATABASE_NAME, {
   enableChangeListener: true,
 });
 
-export const db = drizzle(sqlite);
+export const db: HearthDatabase = drizzle(sqlite, { schema });
+
+let initPromise: Promise<Result<void, StorageError>> | null = null;
+let wipeFenceHandler: (() => Promise<void>) | null = null;
+
+/**
+ * Registers the sync lifecycle fence (detach listeners, drain active sync
+ * epoch, reset Zustand sync state) invoked before `wipeLocalData()` truncates SQLite.
+ */
+export function registerWipeFence(handler: (() => Promise<void>) | null): void {
+  wipeFenceHandler = handler;
+}
+
+/**
+ * Enables SQLite WAL mode, disables SQLite foreign key enforcement (referential
+ * integrity is enforced in TypeScript repositories so unordered sync snapshots
+ * never fail), and runs bundled Drizzle migrations.
+ */
+export async function initializeDatabase(
+  targetDb: HearthDatabase = db,
+  targetSqlite: Pick<SQLiteDatabase, 'execSync'> = sqlite,
+): Promise<Result<void, StorageError>> {
+  const isDefaultInstance = targetDb === db && targetSqlite === sqlite;
+
+  if (isDefaultInstance && initPromise) {
+    return initPromise;
+  }
+
+  const runInit = async (): Promise<Result<void, StorageError>> => {
+    try {
+      targetSqlite.execSync('PRAGMA journal_mode = WAL;');
+      targetSqlite.execSync('PRAGMA foreign_keys = OFF;');
+    } catch (cause) {
+      const message = cause instanceof Error ? cause.message : 'Failed to configure SQLite PRAGMA';
+      return storageErr('SQLITE_ERROR', message, cause);
+    }
+
+    try {
+      await migrate(targetDb, migrations);
+    } catch (cause) {
+      const message = cause instanceof Error ? cause.message : 'Failed to run SQLite migrations';
+      return storageErr('MIGRATION_ERROR', message, cause);
+    }
+
+    return ok(undefined);
+  };
+
+  if (!isDefaultInstance) {
+    return runInit();
+  }
+
+  initPromise = runInit().then((result) => {
+    if (!result.ok) {
+      initPromise = null;
+    }
+    return result;
+  });
+
+  return initPromise;
+}
+
+/**
+ * Atomically truncates all 9 SQLite tables inside a single transaction.
+ */
+export function truncateAllTables(targetDb: HearthDatabase = db): Result<void, StorageError> {
+  try {
+    targetDb.transaction((tx) => {
+      tx.delete(schema.receipts).run();
+      tx.delete(schema.transactions).run();
+      tx.delete(schema.budgets).run();
+      tx.delete(schema.loans).run();
+      tx.delete(schema.categories).run();
+      tx.delete(schema.members).run();
+      tx.delete(schema.households).run();
+      tx.delete(schema.syncOutbox).run();
+      tx.delete(schema.syncState).run();
+    });
+    return ok(undefined);
+  } catch (cause) {
+    const message = cause instanceof Error ? cause.message : 'Failed to truncate SQLite tables';
+    return storageErr('SQLITE_ERROR', message, cause);
+  }
+}
+
+/**
+ * Fenced sign-out / account-switch cleanup: detaches active sync listeners and
+ * awaits any in-flight sync epoch (via the registered wipe fence), then
+ * atomically truncates all 9 SQLite tables.
+ */
+export async function wipeLocalData(
+  targetDb: HearthDatabase = db,
+): Promise<Result<void, StorageError>> {
+  try {
+    if (wipeFenceHandler && targetDb === db) {
+      await wipeFenceHandler();
+    }
+    return truncateAllTables(targetDb);
+  } catch (cause) {
+    const message = cause instanceof Error ? cause.message : 'Failed to wipe local data';
+    return storageErr('SQLITE_ERROR', message, cause);
+  }
+}
+
+/** Test-only helper to reset the cached `initializeDatabase` promise. */
+export function _resetDatabaseInitForTests(): void {
+  initPromise = null;
+}
