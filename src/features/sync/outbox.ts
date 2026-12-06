@@ -59,16 +59,39 @@ export function enqueueOutbox(
   return id;
 }
 
+function isSqliteConstraintError(cause: unknown): boolean {
+  let current: unknown = cause;
+  for (let depth = 0; depth < 4 && current; depth += 1) {
+    if (current instanceof Error) {
+      const msg = current.message;
+      if (/unique constraint failed|sqlite_constraint/i.test(msg)) {
+        return true;
+      }
+    }
+    if (typeof current === 'object') {
+      const record = current as { errcode?: unknown; errstr?: unknown; cause?: unknown };
+      if (
+        record.errcode === 2067 ||
+        record.errcode === 19 ||
+        (typeof record.errstr === 'string' && /constraint/i.test(record.errstr))
+      ) {
+        return true;
+      }
+      current = record.cause;
+    } else {
+      break;
+    }
+  }
+  return false;
+}
+
 /**
  * Maps SQLite/Drizzle thrown errors into typed `StorageError` values without
  * logging sensitive user financial fields.
  */
 export function toStorageFailure(cause: unknown, fallbackMessage: string): Result<never, StorageError> {
   const message = cause instanceof Error ? cause.message : fallbackMessage;
-  if (
-    message.includes('UNIQUE constraint failed') ||
-    message.includes('SQLITE_CONSTRAINT')
-  ) {
+  if (isSqliteConstraintError(cause)) {
     return storageErr('CONSTRAINT_ERROR', message, cause);
   }
   return storageErr('SQLITE_ERROR', message, cause);

@@ -171,7 +171,9 @@ export const syncedReceiptDocSchema = z
     updatedAtMs: z.number().int().nonnegative(),
     deletedAtMs: z.number().int().nonnegative().nullable(),
   })
-  .strict();
+  .refine((val) => !('localImageUri' in val) && !('ocrRawText' in val), {
+    message: 'Synced receipt payloads must not include localImageUri or ocrRawText',
+  });
 
 export type EntityType =
   | 'household'
