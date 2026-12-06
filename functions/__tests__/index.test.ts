@@ -9,6 +9,7 @@ interface MockResponse {
 const mockInitializeApp = jest.fn();
 const mockSetGlobalOptions = jest.fn();
 const mockOnRequest = jest.fn((handler: RequestHandler) => handler);
+const mockOnCall = jest.fn((handler: unknown) => handler);
 
 jest.mock('firebase-admin/app', () => ({
   initializeApp: mockInitializeApp,
@@ -20,6 +21,12 @@ jest.mock('firebase-functions/v2', () => ({
 
 jest.mock('firebase-functions/v2/https', () => ({
   onRequest: mockOnRequest,
+  onCall: mockOnCall,
+  HttpsError: class HttpsError extends Error {
+    constructor(public readonly code: string, message: string) {
+      super(message);
+    }
+  },
 }));
 
 function createMockResponse(): MockResponse {
