@@ -14,7 +14,7 @@ _These are recommendations to keep your build orderly, not requirements. Skip an
 | 1 | Stack & architecture | Foundation | in-progress |
 | 2 | Coding standards & tooling | Foundation | planned |
 | 3 | Data model & local sync | Foundation | planned |
-| 4 | Design system & UI foundation | Foundation | planned |
+| 4 | Design system & UI foundation | Foundation | in-progress |
 | 5 | Authentication & household onboarding | Slice 1 | planned |
 | 6 | Navigation shell & home dashboard | Slice 1 | planned |
 | 7 | Quick add sheet & activity ledger | Slice 2 | planned |
@@ -44,10 +44,18 @@ Define core entities (households, members, categories, budgets, loans, transacti
 **Done when:** local and remote schemas support offline writes, idempotent sync, and household access rules without breaking migrations.
 - [ ] Design it (spec): `/architect data model & local sync`
 
-### 4. Design system & UI foundation · needs a decision
+### 4. Design system & UI foundation · in-progress
 Translate all visual tokens from `Hearth - Family Finance Prototype.html` (palette, typography scale, tabular figures, spacing, radii, shadows, and glass bar) into reusable theme tokens and base UI primitives.
 **Done when:** `design.md` records every token and base components render crisply with 44pt minimum touch targets and tabular numbers.
-- [ ] Design it (spec): `/architect design system & UI foundation`
+- [x] Design it (spec): `/architect design system & UI foundation`
+- [ ] Build it: /develop design system & UI foundation
+  - [ ] Document tokens in `design.md`, install fonts and icon packages, and wire the JSON/TypeScript token bridge (AC-1, AC-2, AC-8)
+  - [ ] Stand up local font loading with 2000ms fallback, core primitives, and the dev showcase route (AC-3, AC-4, AC-6, AC-9)
+  - [ ] Build interactive input, selection, glass bar, gradient hero, progress, and toast primitives (AC-5, AC-6, AC-7, AC-8)
+  - [ ] Add Jest mocks and RNTL tests for tokens, touch targets, tabular digits, and platform fallbacks (AC-2 to AC-9)
+- [ ] Verify it: /check verify design system & UI foundation
+- [ ] Test it: /test design system & UI foundation
+Spec [0002](../specs/0002-design-system-ui-foundation/index.md)
 
 ## Slice 1: Walking skeleton & home loop
 
