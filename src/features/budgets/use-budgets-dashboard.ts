@@ -10,6 +10,7 @@ import { useAuthStore } from '@/features/auth/store';
 import { createCategory } from '@/features/categories/repository';
 import { syncEngine } from '@/features/sync/engine';
 import { formatCurrencyCents, parseCurrencyInputToCents } from '@/lib/currency';
+import { createLogger } from '@/lib/logger';
 import { toLocalCalendarDate, type LocalCalendarDate } from '@/lib/period';
 import { type StorageError } from '@/lib/result';
 import { useAppStore } from '@/store/app-store';
@@ -26,6 +27,8 @@ import {
   softDeleteBudget,
   upsertBudget,
 } from './repository';
+
+const log = createLogger('budgets');
 
 export type BudgetsLoadState = 'loading' | 'ready' | 'error' | 'validation_error';
 
@@ -231,6 +234,7 @@ export function useBudgetsDashboard(): UseBudgetsDashboardResult {
   const openCreateForm = useCallback(
     (preselectedCategoryId?: string | null) => {
       if (!snapshot) return;
+      log.action('Open create budget form', { preselectedCategoryId: preselectedCategoryId ?? null });
       setFormError(null);
       const budgetedIds = new Set(snapshot.budgetItems.map((item) => item.category.id));
       const defaultCategoryId =
@@ -252,6 +256,7 @@ export function useBudgetsDashboard(): UseBudgetsDashboardResult {
   const openEditForm = useCallback(
     (item: BudgetCategoryItem) => {
       if (!snapshot) return;
+      log.action('Open edit budget form', { budgetId: item.budget.id, categoryId: item.category.id });
       setFormError(null);
       setModalState({
         type: 'form',
@@ -295,13 +300,19 @@ export function useBudgetsDashboard(): UseBudgetsDashboardResult {
   const saveBudget = useCallback(
     (categoryId: string | null, amountText: string): boolean => {
       if (!snapshot) return false;
+      log.action('Save budget pressed', { categoryId, monthKey: snapshot.selectedPeriod.monthKey });
       if (!categoryId) {
+        log.feedback('Showing budget category validation error', { level: 'warn' });
         setFormError('Select an expense category.');
         return false;
       }
 
       const parsed = parseCurrencyInputToCents(amountText, snapshot.household.baseCurrency);
       if (!parsed.ok) {
+        log.feedback('Showing budget amount validation error', {
+          level: 'warn',
+          message: parsed.error,
+        });
         setFormError(parsed.error);
         return false;
       }
@@ -316,10 +327,20 @@ export function useBudgetsDashboard(): UseBudgetsDashboardResult {
       setIsSubmitting(false);
 
       if (!result.ok) {
+        log.warn('Save budget failed', { code: result.error.code, categoryId });
+        log.feedback('Showing save budget error', {
+          level: 'error',
+          message: result.error.message,
+        });
         setFormError(result.error.message);
         return false;
       }
 
+      log.action('Budget saved', {
+        budgetId: result.value.id,
+        categoryId,
+        amountCents: parsed.value,
+      });
       setFormError(null);
       setModalState({ type: 'closed' });
       bumpDataRevision();
@@ -333,6 +354,7 @@ export function useBudgetsDashboard(): UseBudgetsDashboardResult {
   const deleteBudget = useCallback(
     (budgetId: string): boolean => {
       if (!snapshot) return false;
+      log.action('Delete budget pressed', { budgetId });
       setIsSubmitting(true);
       const result = softDeleteBudget({
         householdId: snapshot.household.id,
@@ -341,6 +363,7 @@ export function useBudgetsDashboard(): UseBudgetsDashboardResult {
       setIsSubmitting(false);
 
       if (!result.ok) {
+        log.warn('Delete budget failed', { budgetId, code: result.error.code });
         setModalState({ type: 'closed' });
         bumpDataRevision();
         if (result.error.code === 'NOT_FOUND') {
@@ -351,6 +374,7 @@ export function useBudgetsDashboard(): UseBudgetsDashboardResult {
         return false;
       }
 
+      log.action('Budget deleted', { budgetId });
       setModalState({ type: 'closed' });
       bumpDataRevision();
       void syncEngine.flushOutbox(snapshot.household.id);
@@ -362,6 +386,10 @@ export function useBudgetsDashboard(): UseBudgetsDashboardResult {
 
   const copyFromLastMonth = useCallback(() => {
     if (!snapshot) return;
+    log.action('Copy budgets from last month pressed', {
+      sourceMonthKey: snapshot.sourceMonthKey,
+      targetMonthKey: snapshot.selectedPeriod.monthKey,
+    });
     const result = copyBudgetsFromPreviousMonth({
       householdId: snapshot.household.id,
       sourceMonthKey: snapshot.sourceMonthKey,
@@ -369,16 +397,19 @@ export function useBudgetsDashboard(): UseBudgetsDashboardResult {
     });
 
     if (!result.ok) {
+      log.warn('Copy budgets from last month failed', { code: result.error.code });
       showToast(result.error.message);
       return;
     }
 
     bumpDataRevision();
     if (result.value.copiedCount === 0) {
+      log.feedback('No new budgets copied from previous month');
       showToast('All previous budgets already exist');
       return;
     }
 
+    log.action('Copied budgets from previous month', { copiedCount: result.value.copiedCount });
     void syncEngine.flushOutbox(snapshot.household.id);
     const count = result.value.copiedCount;
     showToast(count === 1 ? 'Copied 1 budget' : `Copied ${count} budgets`);
@@ -386,6 +417,10 @@ export function useBudgetsDashboard(): UseBudgetsDashboardResult {
 
   const dismissAlertBanner = useCallback(() => {
     if (!snapshot || !snapshot.alertBanner) return;
+    log.action('Dismiss budget alert banner pressed', {
+      monthKey: snapshot.selectedPeriod.monthKey,
+      tier: snapshot.alertBanner.tier,
+    });
     const result = dismissBudgetAlertBanner({
       householdId: snapshot.household.id,
       monthKey: snapshot.selectedPeriod.monthKey,
@@ -393,6 +428,7 @@ export function useBudgetsDashboard(): UseBudgetsDashboardResult {
     });
 
     if (!result.ok) {
+      log.warn('Dismiss budget alert banner failed', { code: result.error.code });
       showToast(result.error.message);
       return;
     }
@@ -407,6 +443,7 @@ export function useBudgetsDashboard(): UseBudgetsDashboardResult {
       readonly returnDraftAmountText: string;
     }): boolean => {
       if (!snapshot) return false;
+      log.action('Create expense category pressed', { name: input.name });
 
       setIsSubmitting(true);
       const result = createCategory({
@@ -419,10 +456,16 @@ export function useBudgetsDashboard(): UseBudgetsDashboardResult {
       setIsSubmitting(false);
 
       if (!result.ok) {
+        log.warn('Create category failed', { code: result.error.code });
+        log.feedback('Showing create category error', {
+          level: 'error',
+          message: result.error.message,
+        });
         setCategoryFormError(result.error.message);
         return false;
       }
 
+      log.action('Category created', { categoryId: result.value.id });
       setCategoryFormError(null);
       bumpDataRevision();
       void syncEngine.flushOutbox(snapshot.household.id);

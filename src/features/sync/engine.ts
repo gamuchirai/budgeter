@@ -14,6 +14,7 @@ import {
   type SyncOutboxRow,
 } from '../../db/schema';
 import { err, ok, storageErr, type Result, type StorageError } from '../../lib/result';
+import { createLogger } from '../../lib/logger';
 import {
   createFirestoreSyncGateway,
   type RemoteBatchOperation,
@@ -37,6 +38,8 @@ import {
 } from './schemas';
 import { useAppStore } from '../../store/app-store';
 import { useSyncStore } from './store';
+
+const log = createLogger('sync');
 
 class RemoteValidationError extends Error {
   constructor(message: string) {
@@ -700,6 +703,7 @@ export function createSyncEngine(deps: SyncEngineDependencies = {}): SyncEngine 
     fullBootstrap: boolean,
     capturedEpoch: number,
   ): Promise<Result<void, StorageError>> {
+    const startedAtMs = Date.now();
     if (capturedEpoch !== epoch) {
       return ok(undefined);
     }
@@ -709,6 +713,7 @@ export function createSyncEngine(deps: SyncEngineDependencies = {}): SyncEngine 
       return ok(undefined);
     }
     if (!userLookup || userLookup.householdId !== householdId) {
+      log.warn('Membership revoked during sync pull', { householdId });
       stopListenersInternal();
       truncateAllTables(dbInstance);
       useSyncStore.getState().reset();
@@ -726,12 +731,14 @@ export function createSyncEngine(deps: SyncEngineDependencies = {}): SyncEngine 
     }
 
     const syncTimestamp = now();
+    let totalDocs = 0;
     for (const collectionName of SYNC_COLLECTIONS_ORDER) {
       if (capturedEpoch !== epoch) {
         return ok(undefined);
       }
       const existingCursor = fullBootstrap ? null : readCursorMs(collectionName);
       const docs = await gateway.queryCollection(householdId, collectionName, existingCursor);
+      totalDocs += docs.length;
       if (capturedEpoch !== epoch) {
         return ok(undefined);
       }
@@ -748,6 +755,12 @@ export function createSyncEngine(deps: SyncEngineDependencies = {}): SyncEngine 
 
     useSyncStore.getState().refreshCountsFromDb(dbInstance);
     notifyDataChanged();
+    log.debug('Sync pull completed', {
+      householdId,
+      fullBootstrap,
+      docCount: totalDocs,
+      durationMs: Date.now() - startedAtMs,
+    });
     return ok(undefined);
   }
 
@@ -756,6 +769,7 @@ export function createSyncEngine(deps: SyncEngineDependencies = {}): SyncEngine 
     householdId: string,
     capturedEpoch: number,
   ): Promise<Result<void, StorageError>> {
+    const startedAtMs = Date.now();
     if (capturedEpoch !== epoch) {
       return ok(undefined);
     }
@@ -1065,6 +1079,12 @@ export function createSyncEngine(deps: SyncEngineDependencies = {}): SyncEngine 
 
     const currentFailed = useSyncStore.getState().failedCount;
     useSyncStore.getState().setSyncStatus(currentFailed > 0 ? 'error' : 'idle', null);
+    log.debug('Sync outbox flush completed', {
+      householdId,
+      itemCount: eligibleItems.length,
+      failedCount: currentFailed,
+      durationMs: Date.now() - startedAtMs,
+    });
     return ok(undefined);
   }
 
@@ -1136,6 +1156,7 @@ export function createSyncEngine(deps: SyncEngineDependencies = {}): SyncEngine 
     uid: string,
   ): Promise<Result<void, StorageError>> {
     return enqueueLocked(async (capturedEpoch) => {
+      const startedAtMs = Date.now();
       if (capturedEpoch !== epoch) {
         return ok(undefined);
       }
@@ -1158,7 +1179,13 @@ export function createSyncEngine(deps: SyncEngineDependencies = {}): SyncEngine 
         if (!pullResult.ok) {
           return pullResult;
         }
-        return await runFlushInternal(gateway, householdId, capturedEpoch);
+        const flushResult = await runFlushInternal(gateway, householdId, capturedEpoch);
+        log.debug('Sync pullAndFlush cycle finished', {
+          householdId,
+          ok: flushResult.ok,
+          durationMs: Date.now() - startedAtMs,
+        });
+        return flushResult;
       } catch (error) {
         return handleTopLevelSyncFailure(error);
       }
@@ -1168,23 +1195,28 @@ export function createSyncEngine(deps: SyncEngineDependencies = {}): SyncEngine 
   function handleTopLevelSyncFailure(error: unknown): Result<never, StorageError> {
     if (error instanceof RemoteValidationError) {
       const message = sanitizeErrorMessage(error);
+      log.warn('Sync remote validation failed', { message });
       useSyncStore.getState().setSyncStatus('error', message);
       return storageErr('VALIDATION_ERROR', message, error);
     }
     const kind = classifyRemoteError(error);
     const message = sanitizeErrorMessage(error);
     if (kind === 'unauthenticated') {
+      log.warn('Sync paused due to unauthenticated state', { message });
       useSyncStore.getState().setSyncStatus('paused_auth', message);
       return storageErr('UNAUTHENTICATED', message, error);
     }
     if (kind === 'offline') {
+      log.warn('Sync offline fallback', { message });
       useSyncStore.getState().setSyncStatus('offline', message);
       return storageErr('NETWORK_UNAVAILABLE', message, error);
     }
     if (kind === 'non_retryable') {
+      log.error('Sync non-retryable failure', error, { message });
       useSyncStore.getState().setSyncStatus('error', message);
       return storageErr('PERMISSION_DENIED', message, error);
     }
+    log.error('Sync transient or unexpected failure', error, { message });
     useSyncStore.getState().setSyncStatus('error', message);
     return storageErr('SQLITE_ERROR', message, error);
   }

@@ -44,4 +44,13 @@ describe('useAppStore', () => {
     expect(useAppStore.getState().selectedPeriodOffset).toBe(0);
     expect(useAppStore.getState().isQuickAddOpen).toBe(false);
   });
+
+  it('logs toast feedback when showToast is called', () => {
+    const infoSpy = jest.spyOn(console, 'info').mockImplementation(() => undefined);
+    useAppStore.getState().showToast('Saved to Activity');
+    expect(infoSpy).toHaveBeenCalledWith('[Hearth][ui][feedback] Toast shown', {
+      message: 'Saved to Activity',
+    });
+    infoSpy.mockRestore();
+  });
 });

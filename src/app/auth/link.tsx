@@ -6,7 +6,10 @@ import { ActivityIndicator, View } from 'react-native';
 import { AppText, Button, Card, Icon, Screen, TextInputField } from '@/components/ui';
 import { getAuthLinkOrigin } from '@/features/auth/auth-service';
 import { useAuthStore } from '@/features/auth/store';
+import { createLogger } from '@/lib/logger';
 import { colors, spacing } from '@/theme/tokens';
+
+const log = createLogger('auth');
 
 const MISSING_LINK_MESSAGE =
   "We couldn't find your sign-in link details. Please open the link from your email again.";
@@ -186,6 +189,7 @@ export default function MagicLinkScreen() {
       return;
     }
     attemptedUrlRef.current = resolvedUrl;
+    log.action('Magic link arrived', { url: resolvedUrl });
 
     void completeMagicLink(resolvedUrl)
       .then((res) => {
@@ -193,6 +197,7 @@ export default function MagicLinkScreen() {
           return;
         }
         if (res.ok) {
+          log.feedback('Magic link verification succeeded');
           setVerification({
             url: resolvedUrl,
             needsEmail: false,
@@ -202,6 +207,7 @@ export default function MagicLinkScreen() {
           return;
         }
         if (res.error.code === 'missing_email') {
+          log.feedback('Magic link requires email confirmation', { level: 'warn' });
           setVerification({
             url: resolvedUrl,
             needsEmail: true,
@@ -210,6 +216,11 @@ export default function MagicLinkScreen() {
           });
           return;
         }
+        log.feedback('Showing magic link verification error', {
+          level: 'error',
+          code: res.error.code,
+          message: res.error.message,
+        });
         setVerification({
           url: resolvedUrl,
           needsEmail: false,
@@ -225,6 +236,8 @@ export default function MagicLinkScreen() {
           cause instanceof Error
             ? cause.message
             : 'Unable to verify your sign-in link. Please try again.';
+        log.error('Magic link screen effect failed unexpectedly', cause);
+        log.feedback('Showing magic link unexpected error', { level: 'error', message });
         setVerification({
           url: resolvedUrl,
           needsEmail: false,
@@ -235,7 +248,9 @@ export default function MagicLinkScreen() {
   }, [status, resolvedUrl, completeMagicLink]);
 
   async function handleConfirmEmail() {
+    log.action('Confirm magic link email pressed', { email });
     if (!resolvedUrl) {
+      log.feedback('Showing missing magic link URL error', { level: 'error' });
       setVerification({
         url: '',
         needsEmail: false,
@@ -253,6 +268,11 @@ export default function MagicLinkScreen() {
     try {
       const res = await completeMagicLink(resolvedUrl, email);
       if (!res.ok) {
+        log.feedback('Showing magic link email confirmation error', {
+          level: 'error',
+          code: res.error.code,
+          message: res.error.message,
+        });
         setVerification({
           url: resolvedUrl,
           needsEmail: true,
@@ -261,6 +281,7 @@ export default function MagicLinkScreen() {
         });
         return;
       }
+      log.feedback('Magic link email confirmation succeeded');
       setVerification({
         url: resolvedUrl,
         needsEmail: true,
@@ -272,6 +293,11 @@ export default function MagicLinkScreen() {
         cause instanceof Error
           ? cause.message
           : 'Unable to verify your sign-in link. Please try again.';
+      log.error('Magic link email confirmation threw unexpectedly', cause);
+      log.feedback('Showing magic link email confirmation unexpected error', {
+        level: 'error',
+        message,
+      });
       setVerification({
         url: resolvedUrl,
         needsEmail: true,
@@ -335,7 +361,10 @@ export default function MagicLinkScreen() {
             <Button
               label="Back to Sign In"
               variant="secondary"
-              onPress={() => router.replace('/(auth)/sign-in' as Href)}
+              onPress={() => {
+                log.action('Back to Sign In pressed from magic link screen');
+                router.replace('/(auth)/sign-in' as Href);
+              }}
             />
           </View>
         ) : (
