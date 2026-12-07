@@ -7,14 +7,56 @@ const mockRedirect = jest.fn((_props: { href: string }) => null);
 jest.mock('expo-router', () => ({
   Redirect: (props: { href: string }) => mockRedirect(props),
   Link: ({ children }: { children?: ReactNode }) => <>{children}</>,
+  useRouter: () => ({ push: jest.fn(), back: jest.fn() }),
 }));
 
 jest.mock('expo-status-bar', () => ({
   StatusBar: () => null,
 }));
 
+jest.mock('../../src/db/client', () => ({
+  db: {
+    select: () => ({
+      from: () => ({
+        where: () => ({
+          orderBy: () => ({
+            limit: () => ({
+              get: () => ({
+                id: 'h1',
+                name: 'Miller Family',
+                baseCurrency: 'USD',
+                budgetResetDay: 1,
+                inviteCode: 'ABCD23',
+              }),
+            }),
+            all: () => [],
+          }),
+        }),
+      }),
+    }),
+  },
+}));
+
+jest.mock('../../src/features/sync/store', () => ({
+  useSyncStore: (selector: (s: Record<string, unknown>) => unknown) =>
+    selector({
+      syncStatus: 'idle',
+      pendingCount: 0,
+      failedCount: 0,
+      lastSyncedAtMs: null,
+      lastError: null,
+    }),
+}));
+
+jest.mock('../../src/features/auth/store', () => ({
+  useAuthStore: (selector: (s: Record<string, unknown>) => unknown) =>
+    selector({
+      wipeAndSignOut: jest.fn(),
+    }),
+}));
+
 import DesignSystemShowcaseScreen from '../../src/app/design-system';
-import BootScreen from '../../src/app/index';
+import FamilyHubModal from '../../src/app/family-hub';
 
 describe('Design system showcase route gating', () => {
   const globalRecord = globalThis as unknown as { __DEV__: boolean };
@@ -45,8 +87,8 @@ describe('Design system showcase route gating', () => {
     expect(screen.getByText('Save Expense')).toBeOnTheScreen();
     expect(mockRedirect).not.toHaveBeenCalled();
 
-    await render(<BootScreen />);
-    expect(screen.getByLabelText('Open UI Showcase')).toBeOnTheScreen();
+    await render(<FamilyHubModal />);
+    expect(screen.getByText('UI Showcase')).toBeOnTheScreen();
   });
 
   // covers: AC-9
@@ -62,7 +104,7 @@ describe('Design system showcase route gating', () => {
     expect(mockRedirect).toHaveBeenCalledWith({ href: '/' });
     expect(screen.queryByText('Hearth Design System')).toBeNull();
 
-    await render(<BootScreen />);
-    expect(screen.queryByLabelText('Open UI Showcase')).toBeNull();
+    await render(<FamilyHubModal />);
+    expect(screen.queryByText('UI Showcase')).toBeNull();
   });
 });

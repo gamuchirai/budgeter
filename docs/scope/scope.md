@@ -15,8 +15,8 @@ _These are recommendations to keep your build orderly, not requirements. Skip an
 | 2 | Coding standards & tooling | Foundation | planned |
 | 3 | Data model & local sync | Foundation | in-progress |
 | 4 | Design system & UI foundation | Foundation | in-progress |
-| 5 | Authentication & household onboarding | Slice 1 | planned |
-| 6 | Navigation shell & home dashboard | Slice 1 | planned |
+| 5 | Authentication & household onboarding | Slice 1 | in-progress |
+| 6 | Navigation shell & home dashboard | Slice 1 | in-progress |
 | 7 | Quick add sheet & activity ledger | Slice 2 | planned |
 | 8 | Monthly budgets & alerts | Slice 3 | planned |
 | 9 | Loans tracker & payment logging | Slice 4 | planned |
@@ -62,20 +62,38 @@ Translate all visual tokens from `Hearth - Family Finance Prototype.html` (palet
   - [x] Build interactive input, selection, glass bar, gradient hero, progress, and toast primitives (AC-5, AC-6, AC-7, AC-8)
   - [x] Add Jest mocks and RNTL tests for tokens, touch targets, tabular digits, and platform fallbacks (AC-2 to AC-9)
 - [ ] Verify it: /check verify design system & UI foundation
-- [ ] Test it: /test design system & UI foundation
+- [x] Test it: /test design system & UI foundation
 Spec [0002](../specs/0002-design-system-ui-foundation/index.md) · code in `design.md`, `src/theme/`, `src/components/ui/`, `src/app/`
 
 ## Slice 1: Walking skeleton & home loop
 
-### 5. Authentication & household onboarding · needs a decision · GA
+### 5. Authentication & household onboarding · in-progress · GA
 Allow family members to sign in without passwords, create a new household, or join an existing household using a 6 character invite code or deep link.
 **Done when:** a user can sign in, create or join a household, persist their session across restarts, and access only their household records.
-- [ ] Design it (spec): `/architect authentication & household onboarding`
+- [x] Design it (spec): `/architect authentication & household onboarding`
+- [x] Build it: `/develop authentication & household onboarding`
+  - [x] Local auth session table, migration, and sync revocation hook (AC-2, AC-4, AC-7, AC-10)
+  - [x] Per UID join rate limiting in Cloud Functions and Firestore rules (AC-9)
+  - [x] Auth service, typed `onCall` client, and auth store boot sequence (AC-1, AC-2, AC-4, AC-6, AC-8, AC-10)
+  - [x] Firebase Hosting redirects, deep link routes, onboarding screens, and tests (AC-1 to AC-8, AC-10)
+- [ ] Verify it: `/check verify authentication & household onboarding`
+- [x] Test it: `/test authentication & household onboarding`
+- [ ] Review it (fresh model): `/check review authentication & household onboarding`
+- [ ] Document it: `/document authentication & household onboarding`
+Spec [0004](../specs/0004-auth-household-onboarding/index.md) · code in `src/`, `drizzle/`, `functions/`, `hosting/`, `firestore.rules`
 
-### 6. Navigation shell & home dashboard · needs a decision
+### 6. Navigation shell & home dashboard · in-progress
 Build the 4 tab bottom bar (`Home`, `Budgets`, `Loans`, `Activity`) with the centered elevated `+` button and wire the `Home` screen to live household totals.
 **Done when:** `Home` displays real safe to spend progress, income and expense summary pills, month switcher, and recent family activity with zero placeholder totals.
-- [ ] Design it (spec): `/architect navigation shell & home dashboard`
+- [x] Design it (spec): `/architect navigation shell & home dashboard`
+- [x] Build it: `/develop navigation shell & home dashboard`
+  - [x] Shared currency and period helpers with reset days `1..31`, month end clamping, local calendar labels, Home snapshot, loan reminder, and revision hooks (AC-2, AC-3, AC-4, AC-5, AC-6, AC-8)
+  - [x] Expo Router `(tabs)` shell with the Spec `0004` auth guard, `HearthTabBar` on `GlassBar` with floating `+` FAB, and placeholder tabs (AC-1, AC-7, AC-8)
+  - [x] `Home` dashboard with the shared period picker, preview sheet, explicit invalid setting state, and temporary `FamilyHub` modal (AC-2, AC-3, AC-4, AC-5, AC-6, AC-7, AC-8)
+  - [x] Unit and RNTL tests for clamped periods, daylight saving labels, invalid sync data, spending totals, navigation shell, `Home`, and `FamilyHub` (AC-1 to AC-8)
+- [ ] Verify it: `/check verify navigation shell & home dashboard`
+- [x] Test it: `/test navigation shell & home dashboard`
+Spec [0005](../specs/0005-navigation-shell-home-dashboard/index.md)
 
 ## Slice 2: Quick add & activity ledger
 
@@ -125,6 +143,7 @@ Out of scope for the current build pass, kept so the plan stays honest.
 - **Automated bank feed sync**: link bank cards or Open Banking feeds · needs a decision
 - **Recurring transaction rules**: auto create scheduled bills and paychecks · needs a decision
 - **CSV & PDF exports**: generate monthly statements or tax reports · needs a decision
+- **Apple Sign In UI & one tap invite copy**: enable Apple Sign In button before iOS App Store release and optionally add `expo-clipboard` (from spec 0004) · needs a decision
 
 ## Legend
 

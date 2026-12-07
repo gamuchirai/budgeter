@@ -1,0 +1,66 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Join Household on Hearth</title>
+    <style>
+      body {
+        margin: 0;
+        font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+        background: #f7f8fa;
+        color: #111827;
+        display: flex;
+        min-height: 100vh;
+        align-items: center;
+        justify-content: center;
+        padding: 24px;
+      }
+      .card {
+        background: #ffffff;
+        border: 1px solid #eaecf0;
+        border-radius: 20px;
+        padding: 28px;
+        max-width: 400px;
+        width: 100%;
+        text-align: center;
+      }
+      h1 {
+        margin: 0 0 8px;
+        font-size: 22px;
+      }
+      p {
+        margin: 0 0 20px;
+        color: #6b7280;
+        font-size: 14px;
+        line-height: 20px;
+      }
+      a.btn {
+        display: inline-block;
+        background: #3b28cc;
+        color: #ffffff;
+        text-decoration: none;
+        font-weight: 700;
+        padding: 14px 24px;
+        border-radius: 18px;
+      }
+    </style>
+  </head>
+  <body>
+    <main class="card">
+      <h1>Join Family Household</h1>
+      <p>Tap below if the Hearth app does not open automatically.</p>
+      <a id="open-link" class="btn" href="hearth://join">Open Hearth</a>
+    </main>
+    <script>
+      (function () {
+        var match = window.location.pathname.match(/\/join\/([^/?#]+)/i);
+        var code = match && match[1] ? match[1].toUpperCase() : '';
+        var target = 'hearth://join/' + encodeURIComponent(code) + (window.location.search || '');
+        var link = document.getElementById('open-link');
+        if (link) link.setAttribute('href', target);
+        window.location.replace(target);
+      })();
+    </script>
+  </body>
+</html>

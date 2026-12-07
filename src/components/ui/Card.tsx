@@ -10,6 +10,7 @@ export interface CardProps {
   readonly padding?: CardPadding;
   readonly className?: string;
   readonly style?: StyleProp<ViewStyle>;
+  readonly testID?: string;
   readonly children: ReactNode;
 }
 
@@ -27,10 +28,12 @@ export function Card({
   padding = 'default',
   className,
   style,
+  testID,
   children,
 }: CardProps) {
   return (
     <View
+      testID={testID}
       className={cn(className)}
       style={[
         {

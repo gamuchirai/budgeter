@@ -22,6 +22,10 @@ export { HeroGradientCard, type HeroGradientCardProps } from './HeroGradientCard
 export { Icon, type IconName, type IconProps } from './Icon';
 export { IconButton, type IconButtonProps, type IconButtonVariant } from './IconButton';
 export {
+  PeriodPickerSheet,
+  type PeriodPickerSheetProps,
+} from './PeriodPickerSheet';
+export {
   ProgressBar,
   type ProgressBarProps,
   type ProgressBarTone,

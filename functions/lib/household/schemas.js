@@ -13,7 +13,7 @@ exports.createHouseholdInputSchema = zod_1.z.object({
         .trim()
         .transform((value) => value.toUpperCase())
         .pipe(zod_1.z.string().regex(currencyCodeRegex, 'baseCurrency must be a 3-letter ISO code')),
-    budgetResetDay: zod_1.z.number().int().min(1).max(28),
+    budgetResetDay: zod_1.z.number().int().min(1).max(31),
     displayName: zod_1.z.string().trim().min(1).max(60),
     avatarColor: zod_1.z.string().trim().regex(hexColorRegex, 'avatarColor must be #RRGGBB'),
 });

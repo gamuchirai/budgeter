@@ -18,6 +18,15 @@ import {
 } from './schemas.js';
 
 const MAX_INVITE_CODE_ATTEMPTS = 8;
+const JOIN_RATE_LIMIT_WINDOW_MS = 900_000;
+const MAX_FAILED_JOIN_ATTEMPTS = 5;
+
+interface JoinRateLimitDoc {
+  failedAttempts: number;
+  windowStartedAtMs: number;
+  blockedUntilMs: number | null;
+  updatedAtMs: number;
+}
 
 export function generateInviteCode(
   randomIntFn: (min: number, max: number) => number = randomInt,
@@ -173,61 +182,114 @@ export async function handleJoinHouseholdByCode(
   }
 
   const input = parseInput(joinHouseholdByCodeInputSchema, rawInput, 'joinHouseholdByCode');
+  const rateLimitRef = db.doc(`joinRateLimits/${uid}`);
 
-  return db.runTransaction(async (tx) => {
-    const userRef = db.doc(`users/${uid}`);
-    const userSnap = await tx.get(userRef);
-    if (userSnap.exists) {
-      throw new HttpsError('already-exists', 'User already belongs to a household.');
-    }
+  try {
+    return await db.runTransaction(async (tx) => {
+      const rateLimitSnap = await tx.get(rateLimitRef);
+      if (rateLimitSnap.exists) {
+        const rateLimitData = rateLimitSnap.data() as Partial<JoinRateLimitDoc>;
+        if (
+          typeof rateLimitData.blockedUntilMs === 'number' &&
+          Date.now() < rateLimitData.blockedUntilMs
+        ) {
+          throw new HttpsError(
+            'resource-exhausted',
+            'Too many invalid invite attempts. Please try again later.',
+          );
+        }
+      }
 
-    const inviteRef = db.doc(`invites/${input.inviteCode}`);
-    const inviteSnap = await tx.get(inviteRef);
-    if (!inviteSnap.exists) {
-      throw new HttpsError('not-found', 'Invite code not found.');
-    }
+      const userRef = db.doc(`users/${uid}`);
+      const userSnap = await tx.get(userRef);
+      if (userSnap.exists) {
+        throw new HttpsError('already-exists', 'User already belongs to a household.');
+      }
 
-    const householdId = inviteSnap.data()?.householdId as string | undefined;
-    if (!householdId) {
-      throw new HttpsError('not-found', 'Invite code not found.');
-    }
+      const inviteRef = db.doc(`invites/${input.inviteCode}`);
+      const inviteSnap = await tx.get(inviteRef);
+      if (!inviteSnap.exists) {
+        throw new HttpsError('not-found', 'Invite code not found.');
+      }
 
-    const householdRef = db.doc(`households/${householdId}`);
-    const householdSnap = await tx.get(householdRef);
-    if (!householdSnap.exists || householdSnap.data()?.deletedAtMs !== null) {
-      throw new HttpsError('not-found', 'Household not found.');
-    }
+      const householdId = inviteSnap.data()?.householdId as string | undefined;
+      if (!householdId) {
+        throw new HttpsError('not-found', 'Invite code not found.');
+      }
 
-    const memberId = randomUUID();
-    const nowMs = Date.now();
-    const memberRef = db.doc(`households/${householdId}/members/${memberId}`);
+      const householdRef = db.doc(`households/${householdId}`);
+      const householdSnap = await tx.get(householdRef);
+      if (!householdSnap.exists || householdSnap.data()?.deletedAtMs !== null) {
+        throw new HttpsError('not-found', 'Household not found.');
+      }
 
-    tx.set(memberRef, {
-      id: memberId,
-      householdId,
-      userId: uid,
-      displayName: input.displayName,
-      avatarColor: input.avatarColor,
-      role: 'member',
-      alert80PctEnabled: true,
-      billDueAlertsEnabled: true,
-      createdAtMs: nowMs,
-      updatedAtMs: nowMs,
-      deletedAtMs: null,
-      serverUpdatedAt: FieldValue.serverTimestamp(),
-      lastOutboxId: null,
+      const memberId = randomUUID();
+      const nowMs = Date.now();
+      const memberRef = db.doc(`households/${householdId}/members/${memberId}`);
+
+      tx.set(memberRef, {
+        id: memberId,
+        householdId,
+        userId: uid,
+        displayName: input.displayName,
+        avatarColor: input.avatarColor,
+        role: 'member',
+        alert80PctEnabled: true,
+        billDueAlertsEnabled: true,
+        createdAtMs: nowMs,
+        updatedAtMs: nowMs,
+        deletedAtMs: null,
+        serverUpdatedAt: FieldValue.serverTimestamp(),
+        lastOutboxId: null,
+      });
+
+      tx.set(userRef, {
+        householdId,
+        memberId,
+        updatedAtMs: nowMs,
+        serverUpdatedAt: FieldValue.serverTimestamp(),
+        lastOutboxId: null,
+      });
+
+      tx.delete(rateLimitRef);
+
+      return { householdId, memberId };
     });
+  } catch (error) {
+    if (error instanceof HttpsError && error.code === 'not-found') {
+      await db.runTransaction(async (rlTx) => {
+        const snap = await rlTx.get(rateLimitRef);
+        const nowMs = Date.now();
+        const existing = snap.exists ? (snap.data() as Partial<JoinRateLimitDoc>) : null;
+        const windowExpired =
+          !existing ||
+          typeof existing.windowStartedAtMs !== 'number' ||
+          nowMs - existing.windowStartedAtMs >= JOIN_RATE_LIMIT_WINDOW_MS ||
+          (typeof existing.blockedUntilMs === 'number' && nowMs >= existing.blockedUntilMs);
 
-    tx.set(userRef, {
-      householdId,
-      memberId,
-      updatedAtMs: nowMs,
-      serverUpdatedAt: FieldValue.serverTimestamp(),
-      lastOutboxId: null,
-    });
+        if (windowExpired) {
+          rlTx.set(rateLimitRef, {
+            failedAttempts: 1,
+            windowStartedAtMs: nowMs,
+            blockedUntilMs: null,
+            updatedAtMs: nowMs,
+          });
+          return;
+        }
 
-    return { householdId, memberId };
-  });
+        const nextAttempts = (existing.failedAttempts ?? 0) + 1;
+        const blockedUntilMs =
+          nextAttempts >= MAX_FAILED_JOIN_ATTEMPTS ? nowMs + JOIN_RATE_LIMIT_WINDOW_MS : null;
+        rlTx.set(rateLimitRef, {
+          failedAttempts: nextAttempts,
+          windowStartedAtMs: existing.windowStartedAtMs,
+          blockedUntilMs,
+          updatedAtMs: nowMs,
+        });
+      });
+    }
+    throw error;
+  }
 }
 
 /**

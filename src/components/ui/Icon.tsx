@@ -1,11 +1,20 @@
+import { Platform } from 'react-native';
 import {
+  AlertCircle,
   Camera,
+  Check,
+  ChevronDown,
+  DatabaseZap,
   Home,
   Landmark,
+  Mail,
+  MailCheck,
   PieChart,
   Plus,
   ReceiptText,
   ScrollText,
+  Users,
+  WifiOff,
   X,
   Image as LucideImage,
   type LucideIcon,
@@ -22,7 +31,15 @@ export type IconName =
   | 'camera'
   | 'close'
   | 'image'
-  | 'receipt';
+  | 'receipt'
+  | 'mail'
+  | 'mailCheck'
+  | 'users'
+  | 'wifiOff'
+  | 'alertCircle'
+  | 'check'
+  | 'chevronDown'
+  | 'databaseZap';
 
 export interface IconProps {
   readonly name: IconName;
@@ -42,6 +59,14 @@ const ICON_MAP: Record<IconName, LucideIcon> = {
   close: X,
   image: LucideImage,
   receipt: ScrollText,
+  mail: Mail,
+  mailCheck: MailCheck,
+  users: Users,
+  wifiOff: WifiOff,
+  alertCircle: AlertCircle,
+  check: Check,
+  chevronDown: ChevronDown,
+  databaseZap: DatabaseZap,
 };
 
 /** Mapped Lucide vector icon with Hearth default 2px stroke and 22px size. */
@@ -54,16 +79,25 @@ export function Icon({
 }: IconProps) {
   const VectorIcon = ICON_MAP[name];
   const hasLabel = Boolean(accessibilityLabel);
+  const a11yProps =
+    Platform.OS === 'web'
+      ? {
+          'aria-hidden': !hasLabel,
+          ...(accessibilityLabel ? { 'aria-label': accessibilityLabel } : {}),
+        }
+      : {
+          accessible: hasLabel,
+          accessibilityLabel,
+          accessibilityElementsHidden: !hasLabel,
+          importantForAccessibility: (hasLabel ? 'yes' : 'no') as 'yes' | 'no',
+        };
 
   return (
     <VectorIcon
       size={size}
       color={color}
       strokeWidth={strokeWidth}
-      accessible={hasLabel}
-      accessibilityLabel={accessibilityLabel}
-      accessibilityElementsHidden={!hasLabel}
-      importantForAccessibility={hasLabel ? 'yes' : 'no'}
+      {...a11yProps}
     />
   );
 }

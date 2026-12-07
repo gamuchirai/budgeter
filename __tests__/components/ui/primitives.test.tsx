@@ -21,6 +21,7 @@ import {
   TextInputField,
   Toast,
   ToggleSwitch,
+  type IconName,
 } from '../../../src/components/ui';
 import { ThemeFontProvider } from '../../../src/theme/font-context';
 import { colors, motion, radii, shadows, spacing } from '../../../src/theme/tokens';
@@ -371,6 +372,102 @@ describe('Hearth UI Primitives', () => {
         paddingVertical: spacing.cardCompactY,
         paddingHorizontal: spacing.cardCompactX,
       });
+    });
+  });
+
+  describe('Icon', () => {
+    // covers: AC-6
+    it('maps all icon names with default styling and supports size, color, and strokeWidth overrides', async () => {
+      await render(
+        <>
+          <Icon name="home" />
+          <Icon name="budgets" />
+          <Icon name="loans" />
+          <Icon name="activity" />
+          <Icon name="plus" />
+          <Icon name="camera" />
+          <Icon name="close" />
+          <Icon name="image" />
+          <Icon name="receipt" size={18} color={colors.brand} strokeWidth={1.5} />
+        </>
+      );
+
+      const expectedMappings = [
+        'lucide-Home',
+        'lucide-PieChart',
+        'lucide-Landmark',
+        'lucide-ReceiptText',
+        'lucide-Plus',
+        'lucide-Camera',
+        'lucide-X',
+        'lucide-Image',
+      ];
+      for (const testId of expectedMappings) {
+        const icon = screen.getByTestId(testId, { includeHiddenElements: true });
+        expect(icon.props.size).toBe(22);
+        expect(icon.props.color).toBe(colors.textPrimary);
+        expect(icon.props.strokeWidth).toBe(2);
+      }
+
+      const customIcon = screen.getByTestId('lucide-ScrollText', {
+        includeHiddenElements: true,
+      });
+      expect(customIcon.props.size).toBe(18);
+      expect(customIcon.props.color).toBe(colors.brand);
+      expect(customIcon.props.strokeWidth).toBe(1.5);
+    });
+
+    // covers: AC-5
+    it('sets native accessibility props on iOS and Android depending on accessibilityLabel', async () => {
+      Object.defineProperty(Platform, 'OS', { value: 'ios', configurable: true });
+      await render(
+        <>
+          <Icon name="home" />
+          <Icon name="camera" accessibilityLabel="Scan receipt" />
+        </>
+      );
+
+      const decorative = screen.getByTestId('lucide-Home', {
+        includeHiddenElements: true,
+      });
+      expect(decorative.props.accessible).toBe(false);
+      expect(decorative.props.accessibilityElementsHidden).toBe(true);
+      expect(decorative.props.importantForAccessibility).toBe('no');
+      expect(decorative.props.accessibilityLabel).toBeUndefined();
+
+      const labeled = screen.getByLabelText('Scan receipt');
+      expect(labeled.props.accessible).toBe(true);
+      expect(labeled.props.accessibilityElementsHidden).toBe(false);
+      expect(labeled.props.importantForAccessibility).toBe('yes');
+    });
+
+    // covers: AC-5
+    it('uses ARIA attributes without native-only accessibility props on web', async () => {
+      Object.defineProperty(Platform, 'OS', { value: 'web', configurable: true });
+      await render(
+        <>
+          <Icon name="home" />
+          <Icon name="close" accessibilityLabel="Close sheet" />
+        </>
+      );
+
+      const decorative = screen.getByTestId('lucide-Home', {
+        includeHiddenElements: true,
+      });
+      expect(decorative.props['aria-hidden']).toBe(true);
+      expect(decorative.props['aria-label']).toBeUndefined();
+      expect(decorative.props.accessible).toBeUndefined();
+      expect(decorative.props.accessibilityElementsHidden).toBeUndefined();
+      expect(decorative.props.importantForAccessibility).toBeUndefined();
+
+      const labeled = screen.getByTestId('lucide-X', {
+        includeHiddenElements: true,
+      });
+      expect(labeled.props['aria-hidden']).toBe(false);
+      expect(labeled.props['aria-label']).toBe('Close sheet');
+      expect(labeled.props.accessible).toBeUndefined();
+      expect(labeled.props.accessibilityElementsHidden).toBeUndefined();
+      expect(labeled.props.importantForAccessibility).toBeUndefined();
     });
   });
 });

@@ -2,6 +2,7 @@ import type { ReactNode } from 'react';
 import {
   ScrollView,
   View,
+  type ScrollViewProps,
   type StyleProp,
   type ViewStyle,
 } from 'react-native';
@@ -17,6 +18,7 @@ export interface ScreenProps {
   readonly contentClassName?: string;
   readonly style?: StyleProp<ViewStyle>;
   readonly contentContainerStyle?: StyleProp<ViewStyle>;
+  readonly scrollProps?: Omit<ScrollViewProps, 'style' | 'contentContainerStyle' | 'children'>;
   readonly children: ReactNode;
 }
 
@@ -28,6 +30,7 @@ export function Screen({
   contentClassName,
   style,
   contentContainerStyle,
+  scrollProps,
   children,
 }: ScreenProps) {
   return (
@@ -38,6 +41,7 @@ export function Screen({
     >
       {scroll ? (
         <ScrollView
+          {...scrollProps}
           className={cn('flex-1', contentClassName)}
           contentContainerStyle={[
             {

@@ -27,7 +27,7 @@ rules_version = '2';
 //   - id: string (required, == householdId, immutable)
 //   - name: string (required, 1..60 chars)
 //   - baseCurrency: string (required, ^[A-Z]{3}$)
-//   - budgetResetDay: int (required, 1..28)
+//   - budgetResetDay: int (required, 1..31)
 //   - inviteCode: string (required, 6 chars, immutable by client)
 //   - inviteCodeUpdatedAtMs: int (required, >= 0, immutable by client)
 //   - createdAtMs: int (required, >= 0, immutable)
@@ -273,7 +273,7 @@ service cloud.firestore {
         data.baseCurrency.matches('^[A-Z]{3}$') &&
         data.budgetResetDay is int &&
         data.budgetResetDay >= 1 &&
-        data.budgetResetDay <= 28 &&
+        data.budgetResetDay <= 31 &&
         isNonEmptyString(data.inviteCode, 16) &&
         data.inviteCodeUpdatedAtMs is int &&
         data.inviteCodeUpdatedAtMs >= 0 &&
@@ -475,6 +475,11 @@ service cloud.firestore {
 
     // Invite code lookup documents (Admin SDK only; zero client access).
     match /invites/{inviteCode} {
+      allow read, write: if false;
+    }
+
+    // Per-UID join rate limiting documents (Admin SDK only; zero client access).
+    match /joinRateLimits/{userId} {
       allow read, write: if false;
     }
 

@@ -1,4 +1,50 @@
+import fs from 'node:fs';
+import path from 'node:path';
 import type { ConfigContext, ExpoConfig } from 'expo/config';
+
+function resolveAuthLinkHost(): string | null {
+  const envDomain = process.env.EXPO_PUBLIC_FIREBASE_AUTH_LINK_DOMAIN?.trim();
+  if (envDomain) {
+    return envDomain.replace(/^https?:\/\//i, '').replace(/\/+$/, '');
+  }
+
+  try {
+    const firebasercPath = path.resolve(__dirname, '.firebaserc');
+    if (fs.existsSync(firebasercPath)) {
+      const parsed = JSON.parse(fs.readFileSync(firebasercPath, 'utf8')) as {
+        projects?: { default?: string };
+      };
+      const projectId = parsed.projects?.default?.trim();
+      if (projectId) {
+        return `${projectId}.firebaseapp.com`;
+      }
+    }
+  } catch {
+    // Ignore malformed .firebaserc during config evaluation.
+  }
+
+  try {
+    const googleServicesPath = path.resolve(
+      __dirname,
+      process.env.GOOGLE_SERVICES_JSON ?? './google-services.json',
+    );
+    if (fs.existsSync(googleServicesPath)) {
+      const parsed = JSON.parse(fs.readFileSync(googleServicesPath, 'utf8')) as {
+        project_info?: { project_id?: string };
+      };
+      const projectId = parsed.project_info?.project_id?.trim();
+      if (projectId) {
+        return `${projectId}.firebaseapp.com`;
+      }
+    }
+  } catch {
+    // Ignore malformed google-services.json during config evaluation.
+  }
+
+  return null;
+}
+
+const authLinkHost = resolveAuthLinkHost();
 
 export default ({ config }: ConfigContext): ExpoConfig => ({
   ...config,
@@ -16,6 +62,7 @@ export default ({ config }: ConfigContext): ExpoConfig => ({
     icon: './assets/expo.icon',
     googleServicesFile:
       process.env.GOOGLE_SERVICES_PLIST ?? './GoogleService-Info.plist',
+    ...(authLinkHost ? { associatedDomains: [`applinks:${authLinkHost}`] } : {}),
   },
   android: {
     package: 'com.hearth.family',
@@ -28,6 +75,21 @@ export default ({ config }: ConfigContext): ExpoConfig => ({
       monochromeImage: './assets/images/android-icon-monochrome.png',
     },
     predictiveBackGestureEnabled: false,
+    ...(authLinkHost
+      ? {
+          intentFilters: [
+            {
+              action: 'VIEW',
+              autoVerify: true,
+              data: [
+                { scheme: 'https', host: authLinkHost, pathPrefix: '/auth/link' },
+                { scheme: 'https', host: authLinkHost, pathPrefix: '/join' },
+              ],
+              category: ['BROWSABLE', 'DEFAULT'],
+            },
+          ],
+        }
+      : {}),
   },
   web: {
     bundler: 'metro',

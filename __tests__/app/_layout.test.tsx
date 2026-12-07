@@ -8,6 +8,8 @@ import { Text } from 'react-native';
 import { useThemeFont } from '../../src/theme/font-context';
 
 const mockStack = jest.fn((_props: Record<string, unknown>): ReactNode => null);
+const mockReplace = jest.fn();
+const mockInitializeAuth = jest.fn(async () => undefined);
 const mockGestureHandlerRootView = jest.fn(
   ({ children }: { children?: ReactNode }) => <>{children}</>
 );
@@ -17,8 +19,27 @@ jest.mock('expo-splash-screen', () => ({
   hideAsync: jest.fn(() => Promise.resolve(true)),
 }));
 
-jest.mock('expo-router', () => ({
-  Stack: (props: Record<string, unknown>) => mockStack(props),
+jest.mock('expo-router', () => {
+  const Stack = (props: Record<string, unknown>) => mockStack(props);
+  Stack.Screen = () => null;
+  return {
+    Stack,
+    useRouter: () => ({ replace: mockReplace }),
+    useSegments: () => [],
+  };
+});
+
+jest.mock('../../src/db/client', () => ({
+  wipeLocalData: jest.fn(async () => ({ ok: true, value: undefined })),
+}));
+
+jest.mock('../../src/features/auth/store', () => ({
+  useAuthStore: (selector: (s: Record<string, unknown>) => unknown) =>
+    selector({
+      status: 'initializing',
+      error: null,
+      initialize: mockInitializeAuth,
+    }),
 }));
 
 jest.mock('react-native-gesture-handler', () => ({

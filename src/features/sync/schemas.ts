@@ -44,7 +44,7 @@ export const householdDocSchema = z.object({
   id: uuidSchema,
   name: z.string().min(1).max(60),
   baseCurrency: currencyCodeSchema,
-  budgetResetDay: z.number().int().min(1).max(28),
+  budgetResetDay: z.number().int().min(1).max(31),
   inviteCode: z.string().length(6),
   inviteCodeUpdatedAtMs: z.number().int().nonnegative(),
   createdAtMs: z.number().int().nonnegative(),
@@ -55,7 +55,7 @@ export const householdDocSchema = z.object({
 export const householdClientUpdatePayloadSchema = z.object({
   name: z.string().min(1).max(60),
   baseCurrency: currencyCodeSchema,
-  budgetResetDay: z.number().int().min(1).max(28),
+  budgetResetDay: z.number().int().min(1).max(31),
   updatedAtMs: z.number().int().nonnegative(),
   deletedAtMs: z.number().int().nonnegative().nullable(),
 });

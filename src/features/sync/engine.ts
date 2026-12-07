@@ -35,7 +35,15 @@ import {
   transactionDocSchema,
   type EntityType,
 } from './schemas';
+import { useAppStore } from '../../store/app-store';
 import { useSyncStore } from './store';
+
+class RemoteValidationError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = 'RemoteValidationError';
+  }
+}
 
 const MAX_BATCH_OPERATIONS = 500;
 const BASE_RETRY_MS = 2000;
@@ -228,6 +236,7 @@ export interface SyncEngineDependencies {
   readonly db?: HearthDatabase;
   readonly getGateway?: () => Promise<SyncRemoteGateway>;
   readonly now?: () => number;
+  readonly onDataChanged?: () => void;
 }
 
 export interface SyncEngine {
@@ -239,6 +248,7 @@ export interface SyncEngine {
   stopListeners(): void;
   wipeLocalData(): Promise<Result<void, StorageError>>;
   recoverStaleInFlight(): number;
+  onMembershipRevoked(listener: (householdId: string) => void): () => void;
 }
 
 /**
@@ -255,6 +265,26 @@ export function createSyncEngine(deps: SyncEngineDependencies = {}): SyncEngine 
   let listenerUnsubscribes: (() => void)[] = [];
   let appStateSubscription: { remove: () => void } | null = null;
   let activeContext: { householdId: string; uid: string } | null = null;
+  const membershipRevokedListeners = new Set<(householdId: string) => void>();
+
+  function notifyDataChanged(): void {
+    if (!deps.onDataChanged) return;
+    try {
+      deps.onDataChanged();
+    } catch {
+      // Data-change listeners must never crash sync operations.
+    }
+  }
+
+  function notifyMembershipRevoked(householdId: string): void {
+    for (const listener of membershipRevokedListeners) {
+      try {
+        listener(householdId);
+      } catch {
+        // Never throw from revocation callbacks back into sync loops.
+      }
+    }
+  }
 
   function enqueueLocked<T>(fn: (capturedEpoch: number) => Promise<T>): Promise<T> {
     const capturedEpoch = epoch;
@@ -351,7 +381,9 @@ export function createSyncEngine(deps: SyncEngineDependencies = {}): SyncEngine 
   function mergeHouseholdDoc(raw: Record<string, unknown>): void {
     const parsed = householdDocSchema.safeParse(raw);
     if (!parsed.success) {
-      return;
+      throw new RemoteValidationError(
+        `Invalid remote household document: ${parsed.error.issues[0]?.message ?? 'schema mismatch'}`,
+      );
     }
     const remote = parsed.data;
     dbInstance.transaction((tx) => {
@@ -404,7 +436,11 @@ export function createSyncEngine(deps: SyncEngineDependencies = {}): SyncEngine 
 
         if (collectionName === 'members') {
           const parsed = memberDocSchema.safeParse(rawWithId);
-          if (!parsed.success) continue;
+          if (!parsed.success) {
+            throw new RemoteValidationError(
+              `Invalid remote member document: ${parsed.error.issues[0]?.message ?? 'schema mismatch'}`,
+            );
+          }
           const remote = parsed.data;
           const local = tx.select().from(members).where(eq(members.id, remote.id)).get();
           if (!local) {
@@ -436,7 +472,11 @@ export function createSyncEngine(deps: SyncEngineDependencies = {}): SyncEngine 
           }
         } else if (collectionName === 'categories') {
           const parsed = categoryDocSchema.safeParse(rawWithId);
-          if (!parsed.success) continue;
+          if (!parsed.success) {
+            throw new RemoteValidationError(
+              `Invalid remote category document: ${parsed.error.issues[0]?.message ?? 'schema mismatch'}`,
+            );
+          }
           const remote = parsed.data;
           const local = tx.select().from(categories).where(eq(categories.id, remote.id)).get();
           if (!local) {
@@ -467,7 +507,11 @@ export function createSyncEngine(deps: SyncEngineDependencies = {}): SyncEngine 
           }
         } else if (collectionName === 'budgets') {
           const parsed = budgetDocSchema.safeParse(rawWithId);
-          if (!parsed.success) continue;
+          if (!parsed.success) {
+            throw new RemoteValidationError(
+              `Invalid remote budget document: ${parsed.error.issues[0]?.message ?? 'schema mismatch'}`,
+            );
+          }
           const remote = parsed.data;
           const local = tx.select().from(budgets).where(eq(budgets.id, remote.id)).get();
           if (!local) {
@@ -493,7 +537,11 @@ export function createSyncEngine(deps: SyncEngineDependencies = {}): SyncEngine 
           }
         } else if (collectionName === 'loans') {
           const parsed = loanDocSchema.safeParse(rawWithId);
-          if (!parsed.success) continue;
+          if (!parsed.success) {
+            throw new RemoteValidationError(
+              `Invalid remote loan document: ${parsed.error.issues[0]?.message ?? 'schema mismatch'}`,
+            );
+          }
           const remote = parsed.data;
           const local = tx.select().from(loans).where(eq(loans.id, remote.id)).get();
           if (!local) {
@@ -526,7 +574,11 @@ export function createSyncEngine(deps: SyncEngineDependencies = {}): SyncEngine 
           }
         } else if (collectionName === 'transactions') {
           const parsed = transactionDocSchema.safeParse(rawWithId);
-          if (!parsed.success) continue;
+          if (!parsed.success) {
+            throw new RemoteValidationError(
+              `Invalid remote transaction document: ${parsed.error.issues[0]?.message ?? 'schema mismatch'}`,
+            );
+          }
           const remote = parsed.data;
           const local = tx
             .select()
@@ -565,7 +617,11 @@ export function createSyncEngine(deps: SyncEngineDependencies = {}): SyncEngine 
           }
         } else if (collectionName === 'receipts') {
           const parsed = syncedReceiptDocSchema.safeParse(rawWithId);
-          if (!parsed.success) continue;
+          if (!parsed.success) {
+            throw new RemoteValidationError(
+              `Invalid remote receipt document: ${parsed.error.issues[0]?.message ?? 'schema mismatch'}`,
+            );
+          }
           const remote = parsed.data;
           const local = tx.select().from(receipts).where(eq(receipts.id, remote.id)).get();
           if (!local) {
@@ -628,6 +684,8 @@ export function createSyncEngine(deps: SyncEngineDependencies = {}): SyncEngine 
       stopListenersInternal();
       truncateAllTables(dbInstance);
       useSyncStore.getState().reset();
+      notifyDataChanged();
+      notifyMembershipRevoked(householdId);
       return storageErr('PERMISSION_DENIED', 'Household membership revoked.');
     }
 
@@ -661,6 +719,7 @@ export function createSyncEngine(deps: SyncEngineDependencies = {}): SyncEngine 
     }
 
     useSyncStore.getState().refreshCountsFromDb(dbInstance);
+    notifyDataChanged();
     return ok(undefined);
   }
 
@@ -1079,6 +1138,11 @@ export function createSyncEngine(deps: SyncEngineDependencies = {}): SyncEngine 
   }
 
   function handleTopLevelSyncFailure(error: unknown): Result<never, StorageError> {
+    if (error instanceof RemoteValidationError) {
+      const message = sanitizeErrorMessage(error);
+      useSyncStore.getState().setSyncStatus('error', message);
+      return storageErr('VALIDATION_ERROR', message, error);
+    }
     const kind = classifyRemoteError(error);
     const message = sanitizeErrorMessage(error);
     if (kind === 'unauthenticated') {
@@ -1130,7 +1194,9 @@ export function createSyncEngine(deps: SyncEngineDependencies = {}): SyncEngine 
           (userLookup) => {
             if (capturedEpoch !== epoch) return;
             if (!userLookup || userLookup.householdId !== householdId) {
-              void wipeLocalData();
+              void wipeLocalData().then(() => {
+                notifyMembershipRevoked(householdId);
+              });
             }
           },
           onListenerError,
@@ -1144,8 +1210,13 @@ export function createSyncEngine(deps: SyncEngineDependencies = {}): SyncEngine 
             if (capturedEpoch !== epoch || !data) return;
             void enqueueLocked(async (lockEpoch) => {
               if (lockEpoch !== epoch) return;
-              mergeHouseholdDoc(data);
-              useSyncStore.getState().refreshCountsFromDb(dbInstance);
+              try {
+                mergeHouseholdDoc(data);
+                useSyncStore.getState().refreshCountsFromDb(dbInstance);
+                notifyDataChanged();
+              } catch (err) {
+                onListenerError(err);
+              }
             });
           },
           onListenerError,
@@ -1163,14 +1234,19 @@ export function createSyncEngine(deps: SyncEngineDependencies = {}): SyncEngine 
               if (capturedEpoch !== epoch || docs.length === 0) return;
               void enqueueLocked(async (lockEpoch) => {
                 if (lockEpoch !== epoch) return;
-                const maxServerMs = mergeCollectionDocs(collectionName, docs);
-                const ts = now();
-                upsertSyncStateCursor(
-                  cursorKey(collectionName),
-                  Math.max(sinceMs, maxServerMs || ts),
-                  ts,
-                );
-                useSyncStore.getState().refreshCountsFromDb(dbInstance);
+                try {
+                  const maxServerMs = mergeCollectionDocs(collectionName, docs);
+                  const ts = now();
+                  upsertSyncStateCursor(
+                    cursorKey(collectionName),
+                    Math.max(sinceMs, maxServerMs || ts),
+                    ts,
+                  );
+                  useSyncStore.getState().refreshCountsFromDb(dbInstance);
+                  notifyDataChanged();
+                } catch (err) {
+                  onListenerError(err);
+                }
               });
             },
             onListenerError,
@@ -1201,7 +1277,9 @@ export function createSyncEngine(deps: SyncEngineDependencies = {}): SyncEngine 
 
   async function wipeLocalData(): Promise<Result<void, StorageError>> {
     await wipeFenceOnly();
-    return truncateAllTables(dbInstance);
+    const result = truncateAllTables(dbInstance);
+    notifyDataChanged();
+    return result;
   }
 
   if (dbInstance === db) {
@@ -1217,7 +1295,15 @@ export function createSyncEngine(deps: SyncEngineDependencies = {}): SyncEngine 
     stopListeners: stopListenersInternal,
     wipeLocalData,
     recoverStaleInFlight,
+    onMembershipRevoked(listener: (householdId: string) => void): () => void {
+      membershipRevokedListeners.add(listener);
+      return () => {
+        membershipRevokedListeners.delete(listener);
+      };
+    },
   };
 }
 
-export const syncEngine = createSyncEngine();
+export const syncEngine = createSyncEngine({
+  onDataChanged: () => useAppStore.getState().bumpDataRevision(),
+});

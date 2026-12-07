@@ -141,3 +141,54 @@ jest.mock('@expo-google-fonts/inter', () => ({
   Inter_600SemiBold: 5,
   Inter_700Bold: 6,
 }));
+
+jest.mock('expo-sqlite', () => ({
+  openDatabaseSync: jest.fn(() => ({
+    execSync: jest.fn(),
+    closeSync: jest.fn(),
+    prepareSync: jest.fn(() => ({
+      executeSync: jest.fn(() => ({
+        changes: 0,
+        lastInsertRowId: 0,
+        getAllSync: () => [],
+        getFirstSync: () => null,
+      })),
+      executeForRawResultSync: jest.fn(() => ({
+        getAllSync: () => [],
+      })),
+    })),
+  })),
+}));
+
+jest.mock('@react-native-firebase/app', () => ({
+  getApp: jest.fn(() => ({ options: { projectId: 'hearth-test' } })),
+}));
+
+jest.mock('@react-native-firebase/auth', () => ({
+  getAuth: jest.fn(() => ({
+    currentUser: null,
+    authStateReady: jest.fn(async () => undefined),
+  })),
+  connectAuthEmulator: jest.fn(),
+  onAuthStateChanged: jest.fn(() => jest.fn()),
+  GoogleAuthProvider: { credential: jest.fn(() => ({})) },
+  signInWithCredential: jest.fn(),
+  sendSignInLinkToEmail: jest.fn(),
+  isSignInWithEmailLink: jest.fn(() => false),
+  signInWithEmailLink: jest.fn(),
+  signOut: jest.fn(async () => undefined),
+}));
+
+jest.mock('@react-native-firebase/firestore', () => ({
+  getFirestore: jest.fn(() => ({ settings: jest.fn(async () => undefined) })),
+  connectFirestoreEmulator: jest.fn(),
+}));
+
+jest.mock('@react-native-google-signin/google-signin', () => ({
+  GoogleSignin: {
+    configure: jest.fn(),
+    hasPlayServices: jest.fn(async () => true),
+    signIn: jest.fn(),
+    signOut: jest.fn(async () => undefined),
+  },
+}));

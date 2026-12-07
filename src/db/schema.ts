@@ -195,6 +195,16 @@ export const syncState = sqliteTable('sync_state', {
   schemaVersion: integer('schema_version').notNull().default(1),
 });
 
+export const authSessionState = sqliteTable('auth_session_state', {
+  id: integer('id').primaryKey(),
+  lastSignedInUid: text('last_signed_in_uid'),
+  pendingMagicLinkEmail: text('pending_magic_link_email'),
+  pendingMagicLinkSentAtMs: integer('pending_magic_link_sent_at_ms'),
+  pendingInviteCode: text('pending_invite_code'),
+  pendingInviteReceivedAtMs: integer('pending_invite_received_at_ms'),
+  updatedAtMs: integer('updated_at_ms').notNull(),
+});
+
 export type HouseholdRow = typeof households.$inferSelect;
 export type NewHouseholdRow = typeof households.$inferInsert;
 export type MemberRow = typeof members.$inferSelect;
@@ -213,3 +223,5 @@ export type SyncOutboxRow = typeof syncOutbox.$inferSelect;
 export type NewSyncOutboxRow = typeof syncOutbox.$inferInsert;
 export type SyncStateRow = typeof syncState.$inferSelect;
 export type NewSyncStateRow = typeof syncState.$inferInsert;
+export type AuthSessionStateRow = typeof authSessionState.$inferSelect;
+export type NewAuthSessionStateRow = typeof authSessionState.$inferInsert;

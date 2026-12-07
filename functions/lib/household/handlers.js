@@ -11,6 +11,8 @@ const https_1 = require("firebase-functions/v2/https");
 const constants_js_1 = require("./constants.js");
 const schemas_js_1 = require("./schemas.js");
 const MAX_INVITE_CODE_ATTEMPTS = 8;
+const JOIN_RATE_LIMIT_WINDOW_MS = 900_000;
+const MAX_FAILED_JOIN_ATTEMPTS = 5;
 function generateInviteCode(randomIntFn = node_crypto_1.randomInt) {
     let code = '';
     for (let i = 0; i < constants_js_1.INVITE_CODE_LENGTH; i += 1) {
@@ -132,53 +134,96 @@ async function handleJoinHouseholdByCode(db, uid, rawInput) {
         throw new https_1.HttpsError('unauthenticated', 'Authentication required.');
     }
     const input = parseInput(schemas_js_1.joinHouseholdByCodeInputSchema, rawInput, 'joinHouseholdByCode');
-    return db.runTransaction(async (tx) => {
-        const userRef = db.doc(`users/${uid}`);
-        const userSnap = await tx.get(userRef);
-        if (userSnap.exists) {
-            throw new https_1.HttpsError('already-exists', 'User already belongs to a household.');
-        }
-        const inviteRef = db.doc(`invites/${input.inviteCode}`);
-        const inviteSnap = await tx.get(inviteRef);
-        if (!inviteSnap.exists) {
-            throw new https_1.HttpsError('not-found', 'Invite code not found.');
-        }
-        const householdId = inviteSnap.data()?.householdId;
-        if (!householdId) {
-            throw new https_1.HttpsError('not-found', 'Invite code not found.');
-        }
-        const householdRef = db.doc(`households/${householdId}`);
-        const householdSnap = await tx.get(householdRef);
-        if (!householdSnap.exists || householdSnap.data()?.deletedAtMs !== null) {
-            throw new https_1.HttpsError('not-found', 'Household not found.');
-        }
-        const memberId = (0, node_crypto_1.randomUUID)();
-        const nowMs = Date.now();
-        const memberRef = db.doc(`households/${householdId}/members/${memberId}`);
-        tx.set(memberRef, {
-            id: memberId,
-            householdId,
-            userId: uid,
-            displayName: input.displayName,
-            avatarColor: input.avatarColor,
-            role: 'member',
-            alert80PctEnabled: true,
-            billDueAlertsEnabled: true,
-            createdAtMs: nowMs,
-            updatedAtMs: nowMs,
-            deletedAtMs: null,
-            serverUpdatedAt: firestore_1.FieldValue.serverTimestamp(),
-            lastOutboxId: null,
+    const rateLimitRef = db.doc(`joinRateLimits/${uid}`);
+    try {
+        return await db.runTransaction(async (tx) => {
+            const rateLimitSnap = await tx.get(rateLimitRef);
+            if (rateLimitSnap.exists) {
+                const rateLimitData = rateLimitSnap.data();
+                if (typeof rateLimitData.blockedUntilMs === 'number' &&
+                    Date.now() < rateLimitData.blockedUntilMs) {
+                    throw new https_1.HttpsError('resource-exhausted', 'Too many invalid invite attempts. Please try again later.');
+                }
+            }
+            const userRef = db.doc(`users/${uid}`);
+            const userSnap = await tx.get(userRef);
+            if (userSnap.exists) {
+                throw new https_1.HttpsError('already-exists', 'User already belongs to a household.');
+            }
+            const inviteRef = db.doc(`invites/${input.inviteCode}`);
+            const inviteSnap = await tx.get(inviteRef);
+            if (!inviteSnap.exists) {
+                throw new https_1.HttpsError('not-found', 'Invite code not found.');
+            }
+            const householdId = inviteSnap.data()?.householdId;
+            if (!householdId) {
+                throw new https_1.HttpsError('not-found', 'Invite code not found.');
+            }
+            const householdRef = db.doc(`households/${householdId}`);
+            const householdSnap = await tx.get(householdRef);
+            if (!householdSnap.exists || householdSnap.data()?.deletedAtMs !== null) {
+                throw new https_1.HttpsError('not-found', 'Household not found.');
+            }
+            const memberId = (0, node_crypto_1.randomUUID)();
+            const nowMs = Date.now();
+            const memberRef = db.doc(`households/${householdId}/members/${memberId}`);
+            tx.set(memberRef, {
+                id: memberId,
+                householdId,
+                userId: uid,
+                displayName: input.displayName,
+                avatarColor: input.avatarColor,
+                role: 'member',
+                alert80PctEnabled: true,
+                billDueAlertsEnabled: true,
+                createdAtMs: nowMs,
+                updatedAtMs: nowMs,
+                deletedAtMs: null,
+                serverUpdatedAt: firestore_1.FieldValue.serverTimestamp(),
+                lastOutboxId: null,
+            });
+            tx.set(userRef, {
+                householdId,
+                memberId,
+                updatedAtMs: nowMs,
+                serverUpdatedAt: firestore_1.FieldValue.serverTimestamp(),
+                lastOutboxId: null,
+            });
+            tx.delete(rateLimitRef);
+            return { householdId, memberId };
         });
-        tx.set(userRef, {
-            householdId,
-            memberId,
-            updatedAtMs: nowMs,
-            serverUpdatedAt: firestore_1.FieldValue.serverTimestamp(),
-            lastOutboxId: null,
-        });
-        return { householdId, memberId };
-    });
+    }
+    catch (error) {
+        if (error instanceof https_1.HttpsError && error.code === 'not-found') {
+            await db.runTransaction(async (rlTx) => {
+                const snap = await rlTx.get(rateLimitRef);
+                const nowMs = Date.now();
+                const existing = snap.exists ? snap.data() : null;
+                const windowExpired = !existing ||
+                    typeof existing.windowStartedAtMs !== 'number' ||
+                    nowMs - existing.windowStartedAtMs >= JOIN_RATE_LIMIT_WINDOW_MS ||
+                    (typeof existing.blockedUntilMs === 'number' && nowMs >= existing.blockedUntilMs);
+                if (windowExpired) {
+                    rlTx.set(rateLimitRef, {
+                        failedAttempts: 1,
+                        windowStartedAtMs: nowMs,
+                        blockedUntilMs: null,
+                        updatedAtMs: nowMs,
+                    });
+                    return;
+                }
+                const nextAttempts = (existing.failedAttempts ?? 0) + 1;
+                const blockedUntilMs = nextAttempts >= MAX_FAILED_JOIN_ATTEMPTS ? nowMs + JOIN_RATE_LIMIT_WINDOW_MS : null;
+                rlTx.set(rateLimitRef, {
+                    failedAttempts: nextAttempts,
+                    windowStartedAtMs: existing.windowStartedAtMs,
+                    blockedUntilMs,
+                    updatedAtMs: nowMs,
+                });
+            });
+        }
+        throw error;
+    }
 }
 /**
  * Rotates a household's 6-character invite code, atomically deleting `invites/{oldCode}`.
