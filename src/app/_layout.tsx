@@ -1,5 +1,6 @@
 import '../global.css';
 
+import { BottomSheetModalProvider } from '@gorhom/bottom-sheet';
 import { Inter_400Regular, Inter_500Medium, Inter_600SemiBold, Inter_700Bold } from '@expo-google-fonts/inter';
 import { Manrope_700Bold, Manrope_800ExtraBold } from '@expo-google-fonts/manrope';
 import { useFonts } from 'expo-font';
@@ -10,9 +11,10 @@ import { useEffect, useRef, useState } from 'react';
 import { View } from 'react-native';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 
-import { AppText, Button, Card, Icon, Screen } from '@/components/ui';
+import { AppText, Button, Card, Icon, Screen, Toast } from '@/components/ui';
 import { wipeLocalData } from '@/db/client';
 import { useAuthStore } from '@/features/auth/store';
+import { useAppStore } from '@/store/app-store';
 import { ThemeFontProvider } from '@/theme/font-context';
 import { colors, spacing } from '@/theme/tokens';
 
@@ -38,6 +40,8 @@ export default function RootLayout() {
   const authStatus = useAuthStore((s) => s.status);
   const authError = useAuthStore((s) => s.error);
   const initializeAuth = useAuthStore((s) => s.initialize);
+  const toastMessage = useAppStore((s) => s.toastMessage);
+  const clearToast = useAppStore((s) => s.clearToast);
 
   useEffect(() => {
     void initializeAuth();
@@ -151,11 +155,14 @@ export default function RootLayout() {
   return (
     <GestureHandlerRootView style={{ flex: 1 }}>
       <ThemeFontProvider fontFallback={fontFallback}>
-        <StatusBar style="dark" />
-        <Stack screenOptions={{ headerShown: false }}>
-          <Stack.Screen name="(tabs)" />
-          <Stack.Screen name="family-hub" options={{ presentation: 'modal' }} />
-        </Stack>
+        <BottomSheetModalProvider>
+          <StatusBar style="dark" />
+          <Stack screenOptions={{ headerShown: false }}>
+            <Stack.Screen name="(tabs)" />
+            <Stack.Screen name="family-hub" options={{ presentation: 'modal' }} />
+          </Stack>
+        </BottomSheetModalProvider>
+        <Toast message={toastMessage} onDismiss={clearToast} />
       </ThemeFontProvider>
     </GestureHandlerRootView>
   );

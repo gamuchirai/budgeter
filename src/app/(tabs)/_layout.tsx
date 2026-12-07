@@ -1,7 +1,8 @@
 import { Tabs } from 'expo-router';
 
 import { HearthTabBar } from '@/components/navigation/HearthTabBar';
-import { QuickAddStubModal } from '@/components/navigation/QuickAddStubModal';
+import { QuickAddSheet } from '@/features/transactions/components/QuickAddSheet';
+import { TransactionDetailSheet } from '@/features/transactions/components/TransactionDetailSheet';
 import { useAppStore } from '@/store/app-store';
 
 export default function TabsLayout() {
@@ -20,7 +21,8 @@ export default function TabsLayout() {
         <Tabs.Screen name="loans" options={{ title: 'Loans' }} />
         <Tabs.Screen name="activity" options={{ title: 'Activity' }} />
       </Tabs>
-      <QuickAddStubModal />
+      <QuickAddSheet />
+      <TransactionDetailSheet />
     </>
   );
 }

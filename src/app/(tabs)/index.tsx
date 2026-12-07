@@ -17,8 +17,6 @@ import { LoanReminderBanner } from '@/features/home/components/LoanReminderBanne
 import { RecentTransactionsCard } from '@/features/home/components/RecentTransactionsCard';
 import { SafeToSpendCard } from '@/features/home/components/SafeToSpendCard';
 import { SummaryPills } from '@/features/home/components/SummaryPills';
-import { TransactionPreviewSheet } from '@/features/home/components/TransactionPreviewSheet';
-import { type HomeRecentTransaction } from '@/features/home/queries';
 import { useHomeDashboard } from '@/features/home/use-home-dashboard';
 import { useAppStore } from '@/store/app-store';
 import { colors, radii, spacing } from '@/theme/tokens';
@@ -92,9 +90,9 @@ export default function HomeDashboardScreen() {
   const selectedPeriodOffset = useAppStore((s) => s.selectedPeriodOffset);
   const setSelectedPeriodOffset = useAppStore((s) => s.setSelectedPeriodOffset);
   const openQuickAdd = useAppStore((s) => s.openQuickAdd);
+  const openTransactionDetail = useAppStore((s) => s.openTransactionDetail);
 
   const [isPeriodPickerVisible, setPeriodPickerVisible] = useState(false);
-  const [previewTransaction, setPreviewTransaction] = useState<HomeRecentTransaction | null>(null);
   const [toastMessage, setToastMessage] = useState<string | null>(null);
 
   if (loadState === 'loading') {
@@ -221,7 +219,7 @@ export default function HomeDashboardScreen() {
           transactions={snapshot.recentTransactions}
           currencyCode={snapshot.household.baseCurrency}
           onPressSeeAll={() => router.navigate('/activity' as Href)}
-          onPressTransaction={(tx) => setPreviewTransaction(tx)}
+          onPressTransaction={(tx) => openTransactionDetail(tx.id)}
         />
       </Screen>
 
@@ -232,12 +230,6 @@ export default function HomeDashboardScreen() {
         budgetResetDay={snapshot.household.budgetResetDay}
         onSelect={setSelectedPeriodOffset}
         onClose={() => setPeriodPickerVisible(false)}
-      />
-
-      <TransactionPreviewSheet
-        transaction={previewTransaction}
-        currencyCode={snapshot.household.baseCurrency}
-        onClose={() => setPreviewTransaction(null)}
       />
 
       <Toast message={toastMessage} onDismiss={() => setToastMessage(null)} />

@@ -192,3 +192,78 @@ jest.mock('@react-native-google-signin/google-signin', () => ({
     signOut: jest.fn(async () => undefined),
   },
 }));
+
+jest.doMock('@gorhom/bottom-sheet', () => {
+  const React = require('react');
+  const { ScrollView, TextInput, View } = require('react-native');
+
+  const BottomSheetModal = React.forwardRef(
+    (
+      {
+        children,
+        footerComponent,
+        onDismiss,
+      }: {
+        children?: ReactNode;
+        footerComponent?: (props: { animatedFooterPosition: { value: number } }) => ReactNode;
+        onDismiss?: () => void;
+      },
+      ref: unknown,
+    ) => {
+      const [isOpen, setIsOpen] = React.useState(false);
+
+      React.useImperativeHandle(ref, () => ({
+        present: () => setIsOpen(true),
+        dismiss: () => {
+          setIsOpen((prev: boolean) => {
+            if (prev && onDismiss) {
+              queueMicrotask(onDismiss);
+            }
+            return false;
+          });
+        },
+        close: () => setIsOpen(false),
+        snapToIndex: jest.fn(),
+        expand: jest.fn(),
+        collapse: jest.fn(),
+      }));
+
+      if (!isOpen) {
+        return null;
+      }
+
+      return React.createElement(
+        View,
+        { testID: 'gorhom-bottom-sheet-modal' },
+        children,
+        footerComponent ? footerComponent({ animatedFooterPosition: { value: 0 } }) : null,
+      );
+    },
+  );
+
+  return {
+    __esModule: true,
+    BottomSheetModalProvider: ({ children }: { children?: ReactNode }) =>
+      React.createElement(React.Fragment, null, children),
+    BottomSheetModal,
+    BottomSheetScrollView: ({
+      children,
+      ...props
+    }: {
+      children?: ReactNode;
+      [key: string]: unknown;
+    }) => React.createElement(ScrollView, props, children),
+    BottomSheetView: ({
+      children,
+      ...props
+    }: {
+      children?: ReactNode;
+      [key: string]: unknown;
+    }) => React.createElement(View, props, children),
+    BottomSheetTextInput: (props: Record<string, unknown>) =>
+      React.createElement(TextInput, props),
+    BottomSheetFooter: ({ children }: { children?: ReactNode }) =>
+      React.createElement(View, null, children),
+    BottomSheetBackdrop: () => null,
+  };
+});

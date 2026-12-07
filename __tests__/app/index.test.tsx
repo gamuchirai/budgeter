@@ -177,9 +177,8 @@ describe('HomeDashboardScreen', () => {
     expect(useAppStore.getState().isQuickAddOpen).toBe(true);
     expect(useAppStore.getState().quickAddStubContext).toBe('loan_banner');
 
-    // Tap transaction to open preview sheet
+    // Tap transaction to open global TransactionDetailSheet
     await fireEvent.press(screen.getByTestId('recent-tx-tx1'));
-    expect(await screen.findByTestId('transaction-preview-sheet')).toBeOnTheScreen();
-    expect(screen.getByText('Weekly groceries')).toBeOnTheScreen();
+    expect(useAppStore.getState().activeDetailTransactionId).toBe('tx1');
   });
 });

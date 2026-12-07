@@ -1,18 +1,25 @@
 import { Platform } from 'react-native';
 import {
   AlertCircle,
+  Calendar,
   Camera,
   Check,
   ChevronDown,
+  ChevronLeft,
+  ChevronRight,
   DatabaseZap,
+  Delete,
   Home,
   Landmark,
   Mail,
   MailCheck,
+  Pencil,
   PieChart,
   Plus,
   ReceiptText,
   ScrollText,
+  Search,
+  Trash2,
   Users,
   WifiOff,
   X,
@@ -37,9 +44,16 @@ export type IconName =
   | 'users'
   | 'wifiOff'
   | 'alertCircle'
+  | 'calendar'
   | 'check'
   | 'chevronDown'
-  | 'databaseZap';
+  | 'chevronLeft'
+  | 'chevronRight'
+  | 'databaseZap'
+  | 'backspace'
+  | 'pencil'
+  | 'search'
+  | 'trash';
 
 export interface IconProps {
   readonly name: IconName;
@@ -64,9 +78,16 @@ const ICON_MAP: Record<IconName, LucideIcon> = {
   users: Users,
   wifiOff: WifiOff,
   alertCircle: AlertCircle,
+  calendar: Calendar,
   check: Check,
   chevronDown: ChevronDown,
+  chevronLeft: ChevronLeft,
+  chevronRight: ChevronRight,
   databaseZap: DatabaseZap,
+  backspace: Delete,
+  pencil: Pencil,
+  search: Search,
+  trash: Trash2,
 };
 
 /** Mapped Lucide vector icon with Hearth default 2px stroke and 22px size. */

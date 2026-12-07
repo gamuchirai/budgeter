@@ -1,7 +1,7 @@
 # 0006. Quick add sheet and activity ledger
 
 **Date**: 2026-12-06
-**Status**: Proposed
+**Status**: In Progress
 
 ## Summary
 

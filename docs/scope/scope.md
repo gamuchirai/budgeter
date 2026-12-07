@@ -17,9 +17,9 @@ _These are recommendations to keep your build orderly, not requirements. Skip an
 | 4 | Design system & UI foundation | Foundation | in-progress |
 | 5 | Authentication & household onboarding | Slice 1 | in-progress |
 | 6 | Navigation shell & home dashboard | Slice 1 | in-progress |
-| 7 | Quick add sheet & activity ledger | Slice 2 | planned |
-| 8 | Monthly budgets & alerts | Slice 3 | planned |
-| 9 | Loans tracker & payment logging | Slice 4 | planned |
+| 7 | Quick add sheet & activity ledger | Slice 2 | in-progress |
+| 8 | Monthly budgets & alerts | Slice 3 | in-progress |
+| 9 | Loans tracker & payment logging | Slice 4 | in-progress |
 | 10 | Receipt OCR & parser proxy | Slice 5 | planned |
 | 11 | Family hub & household settings | Slice 6 | planned |
 | 12 | Receipt cloud storage & bill reminders | Slice 7 | planned |
@@ -97,24 +97,50 @@ Spec [0005](../specs/0005-navigation-shell-home-dashboard/index.md)
 
 ## Slice 2: Quick add & activity ledger
 
-### 7. Quick add sheet & activity ledger · needs a decision
+### 7. Quick add sheet & activity ledger · in-progress
 Implement the global Quick Add bottom sheet (`Expense` and `Income` modes, custom keypad, quick chips, category or source chips, member picker) and the searchable, filterable `Activity` feed.
 **Done when:** any member can log an expense or income in under 5 seconds (even offline) and immediately search or filter it by type, receipt status, or family member in `Activity`.
-- [ ] Design it (spec): `/architect quick add sheet & activity ledger`
+- [x] Design it (spec): `/architect quick add sheet & activity ledger`
+- [x] Build it: `/develop quick add sheet & activity ledger`
+  - [x] Pure keypad and date helpers, household context, hardened `updateTransaction`, Activity queries, and store state (AC-1 to AC-8)
+  - [x] Root `BottomSheetModalProvider`, `Toast`, `QuickAddSheet`, and `DatePickerSheet` replacing the Quick Add stub (AC-1 to AC-4, AC-8)
+  - [x] Unified `TransactionDetailSheet` with receipt summary, edit handoff, inline delete, and Home `Recent` wiring (AC-1, AC-4, AC-7, AC-8)
+  - [x] `Activity` tab with debounced search, filters, `MemberFilterSheet`, and paginated grouped list (AC-5 to AC-8)
+  - [x] Jest unit tests and RNTL component tests for helpers, queries, sheets, and `Activity` (AC-1 to AC-8)
+- [ ] Verify it: `/check verify quick add sheet & activity ledger`
+- [x] Test it: `/test quick add sheet & activity ledger`
+Spec [0006](../specs/0006-quick-add-activity-ledger/index.md) · code in `src/`
 
 ## Slice 3: Monthly budgets
 
-### 8. Monthly budgets & alerts · needs a decision
+### 8. Monthly budgets & alerts · in-progress
 Add per category spending caps, color coded progress bars (healthy under 80%, amber 80% to 99%, coral at or over 100%), remaining or over budget labels, and budget CRUD.
 **Done when:** users can create, edit, and delete monthly category budgets and see real time progress rollups across all household members.
-- [ ] Design it (spec): `/architect monthly budgets & alerts`
+- [x] Design it (spec): `/architect monthly budgets & alerts`
+- [ ] Build it: `/develop monthly budgets & alerts`
+  - [ ] `budget_alert_dismissals` table, Drizzle migration, `Badge` tokens, sync `createdAtMs` merge, and `firestore.rules` restore (AC-1, AC-10)
+  - [ ] Shared currency and period helpers, restorable `upsertBudget`, `copyBudgetsFromPreviousMonth`, `createCategory`, and alert dismissal (AC-1 to AC-5, AC-7 to AC-9)
+  - [ ] Store updates, sync `onDataChanged`, snapshot queries, and `useBudgetsDashboard` controller (AC-2 to AC-7)
+  - [ ] Shared `PeriodPickerSheet`, `Budgets` tab screen, alert banner, unbudgeted section, and sequential CRUD modals (AC-2 to AC-10)
+  - [ ] Jest unit tests, Firestore Rules emulator tests, and RNTL component tests (AC-1 to AC-10)
+- [ ] Verify it: `/check verify monthly budgets & alerts`
+- [ ] Test it: `/test monthly budgets & alerts`
+Spec [0007](../specs/0007-monthly-budgets-alerts/index.md)
 
 ## Slice 4: Loans tracker
 
-### 9. Loans tracker & payment logging · needs a decision
+### 9. Loans tracker & payment logging · in-progress
 Add the `Loans & Debt` screen with remaining principal, payoff percentage, `Due soon` badges, the dismissible `Home` reminder banner, and `Log Payment` prefilling Quick Add in `Loan Payment` mode.
 **Done when:** logging a scheduled or extra principal loan payment reduces remaining principal, updates payoff progress, clears the reminder banner, and records the payment in `Activity`.
-- [ ] Design it (spec): `/architect loans tracker & payment logging`
+- [x] Design it (spec): `/architect loans tracker & payment logging`
+- [ ] Build it: `/develop loans tracker & payment logging`
+  - [ ] Danger `Badge` token, hardened loan repository bounds, pure payoff/due helpers, and loan snapshot queries (AC-1 to AC-4, AC-8)
+  - [ ] Store `Loan Payment` mode and global `Toast`, loan write actions, and `QuickAddSheet` `Loan Payment` segment (AC-5 to AC-8)
+  - [ ] `Loans & Debt` screen, `useLoansDashboard`, summary and loan cards, `LoanFormModal`, and `LoanDetailSheet` (AC-1 to AC-4, AC-7, AC-8)
+  - [ ] Jest unit tests and RNTL component tests for loan math, queries, sheets, and `QuickAddSheet` loan mode (AC-1 to AC-8)
+- [ ] Verify it: `/check verify loans tracker & payment logging`
+- [ ] Test it: `/test loans tracker & payment logging`
+Spec [0008](../specs/0008-loans-tracker-payment-logging/index.md)
 
 ## Slice 5: Receipt OCR & parser proxy
 
