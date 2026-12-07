@@ -6,4 +6,16 @@ module.exports = defineConfig([
   {
     ignores: ['dist/*', '.expo/*'],
   },
+  {
+    files: ['src/**/*.{ts,tsx,js,jsx}'],
+    rules: {
+      'no-console': 'error',
+    },
+  },
+  {
+    files: ['src/lib/logger.ts', '__tests__/**/*.{ts,tsx,js,jsx}'],
+    rules: {
+      'no-console': 'off',
+    },
+  },
 ]);
