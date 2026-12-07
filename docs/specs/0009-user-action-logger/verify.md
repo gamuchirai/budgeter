@@ -2,7 +2,7 @@
 _Steps derived from spec 0009 standard definition and rollout. `/check verify` runs these; `/test` locks the durable ones._
 
 ## UI / manual
-- [ ] Run `npx expo start --dev-client` and perform sign in, onboarding, Quick Add transaction save, budget save, and loan payment flows -> `[Hearth][<scope>][<kind>]` lines print with unmasked metadata in Metro
+- [ ] Run `npx expo start --dev-client` and perform sign in, onboarding, Quick Add transaction save, budget save, and loan payment flows -> `[<scope>][<kind>]` lines print with unmasked metadata in Metro
 - [ ] Run `adb logcat *:S ReactNative:V ReactNativeJS:V` during the same flows on Android -> action, feedback, state, and SQLite or sync timing lines appear cleanly
 - [ ] Exercise warning and error paths in a release build (`__DEV__ === false`, EAS `preview` or `production`) -> `action`, `feedback`, `state`, and `debug` are suppressed while `warn` and `error` redact sensitive fields and URL query values
 

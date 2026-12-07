@@ -26,18 +26,18 @@ describe('createLogger', () => {
     const log = createLogger('auth');
 
     log.action('Send magic link pressed', { email: 'alex@example.com' });
-    expect(infoSpy).toHaveBeenCalledWith('[Hearth][auth][action] Send magic link pressed', {
+    expect(infoSpy).toHaveBeenCalledWith('[auth][action] Send magic link pressed', {
       email: 'alex@example.com',
     });
 
     log.state('Auth transitioned', { from: 'signed_out', to: 'ready' });
-    expect(infoSpy).toHaveBeenCalledWith('[Hearth][auth][state] Auth transitioned', {
+    expect(infoSpy).toHaveBeenCalledWith('[auth][state] Auth transitioned', {
       from: 'signed_out',
       to: 'ready',
     });
 
     log.debug('SQLite query complete', { durationMs: 4 });
-    expect(debugSpy).toHaveBeenCalledWith('[Hearth][auth][debug] SQLite query complete', {
+    expect(debugSpy).toHaveBeenCalledWith('[auth][debug] SQLite query complete', {
       durationMs: 4,
     });
   });
@@ -46,18 +46,18 @@ describe('createLogger', () => {
     const log = createLogger('ui');
 
     log.feedback('Toast shown', { message: 'Saved' });
-    expect(infoSpy).toHaveBeenCalledWith('[Hearth][ui][feedback] Toast shown', {
+    expect(infoSpy).toHaveBeenCalledWith('[ui][feedback] Toast shown', {
       message: 'Saved',
     });
 
     log.feedback('Showing inline warning', { level: 'warn', code: 'invalid_email' });
-    expect(warnSpy).toHaveBeenCalledWith('[Hearth][ui][feedback] Showing inline warning', {
+    expect(warnSpy).toHaveBeenCalledWith('[ui][feedback] Showing inline warning', {
       level: 'warn',
       code: 'invalid_email',
     });
 
     log.feedback('Showing error banner', { level: 'error', message: 'Failed' });
-    expect(warnSpy).toHaveBeenCalledWith('[Hearth][ui][feedback] Showing error banner', {
+    expect(warnSpy).toHaveBeenCalledWith('[ui][feedback] Showing error banner', {
       level: 'error',
       message: 'Failed',
     });
@@ -76,13 +76,13 @@ describe('createLogger', () => {
     expect(debugSpy).not.toHaveBeenCalled();
 
     log.warn('Offline fallback triggered', { attempt: 2 });
-    expect(warnSpy).toHaveBeenCalledWith('[Hearth][sync][warn] Offline fallback triggered', {
+    expect(warnSpy).toHaveBeenCalledWith('[sync][warn] Offline fallback triggered', {
       attempt: 2,
     });
 
     log.error('Flush failed', new Error('Network error'), { batchSize: 3 });
     expect(errorSpy).toHaveBeenCalledTimes(1);
-    expect(errorSpy.mock.calls[0][0]).toBe('[Hearth][sync][error] Flush failed');
+    expect(errorSpy.mock.calls[0][0]).toBe('[sync][error] Flush failed');
   });
 
   it('masks sensitive keys and URL query parameters in release builds', () => {
@@ -177,7 +177,7 @@ describe('createLogger', () => {
     });
 
     expect(() => log.action('Circular meta', circular)).not.toThrow();
-    expect(infoSpy).toHaveBeenCalledWith('[Hearth][app][action] Circular meta', {
+    expect(infoSpy).toHaveBeenCalledWith('[app][action] Circular meta', {
       ok: true,
       self: '[Circular]',
     });

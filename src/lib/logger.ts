@@ -247,7 +247,7 @@ function emitLog(
     }
 
     const safeMessage = isDev ? message : redactUrlsInString(message);
-    const prefix = `[Hearth][${scope}][${kind}] ${safeMessage}`;
+    const prefix = `[${scope}][${kind}] ${safeMessage}`;
     const payload = buildPayload(meta, error, isDev);
 
     if (payload !== undefined) {
@@ -261,7 +261,7 @@ function emitLog(
 }
 
 /**
- * Creates a scoped Hearth logger that prefixes lines as `[Hearth][<scope>][<kind>]`,
+ * Creates a scoped Hearth logger that prefixes lines as `[<scope>][<kind>]`,
  * suppresses non-essential logs in release builds, and masks sensitive PII and URLs.
  */
 export function createLogger(scope: LogScope): ScopedLogger {

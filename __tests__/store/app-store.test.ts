@@ -48,7 +48,7 @@ describe('useAppStore', () => {
   it('logs toast feedback when showToast is called', () => {
     const infoSpy = jest.spyOn(console, 'info').mockImplementation(() => undefined);
     useAppStore.getState().showToast('Saved to Activity');
-    expect(infoSpy).toHaveBeenCalledWith('[Hearth][ui][feedback] Toast shown', {
+    expect(infoSpy).toHaveBeenCalledWith('[ui][feedback] Toast shown', {
       message: 'Saved to Activity',
     });
     infoSpy.mockRestore();
