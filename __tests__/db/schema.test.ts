@@ -12,5 +12,7 @@ describe('db schema', () => {
     expect(schema.receipts).toBeDefined();
     expect(schema.syncOutbox).toBeDefined();
     expect(schema.syncState).toBeDefined();
+    expect(schema.authSessionState).toBeDefined();
+    expect(schema.budgetAlertDismissals).toBeDefined();
   });
 });

@@ -51,6 +51,7 @@ describe('db client', () => {
         syncOutbox: expect.anything(),
         syncState: expect.anything(),
         authSessionState: expect.anything(),
+        budgetAlertDismissals: expect.anything(),
       }),
     });
     expect(client.sqlite).toBe(mockSqliteInstance);
@@ -71,7 +72,7 @@ describe('db client', () => {
     expect(mockMigrate).toHaveBeenCalledTimes(1);
   });
 
-  it('runs the registered wipe fence before truncating all 10 tables', async () => {
+  it('runs the registered wipe fence before truncating all 11 tables', async () => {
     let client!: typeof import('../../src/db/client');
     jest.isolateModules(() => {
       client = require('../../src/db/client');
@@ -90,7 +91,7 @@ describe('db client', () => {
 
     expect(result).toEqual({ ok: true, value: undefined });
     expect(order).toEqual(['fence', 'truncate']);
-    expect(mockTx.delete).toHaveBeenCalledTimes(10);
+    expect(mockTx.delete).toHaveBeenCalledTimes(11);
   });
 
   it('propagates errors when opening the SQLite database fails', () => {

@@ -15,6 +15,13 @@
       "when": 1796574821617,
       "tag": "0001_wild_caretaker",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "6",
+      "when": 1796655916522,
+      "tag": "0002_striped_namor",
+      "breakpoints": true
     }
   ]
 }

@@ -516,24 +516,52 @@ export function createSyncEngine(deps: SyncEngineDependencies = {}): SyncEngine 
           const local = tx.select().from(budgets).where(eq(budgets.id, remote.id)).get();
           if (!local) {
             tx.insert(budgets).values(remote).run();
-          } else if (remote.updatedAtMs > local.updatedAtMs) {
-            tx.update(budgets)
-              .set({
-                limitCents: remote.limitCents,
-                updatedAtMs: remote.updatedAtMs,
-                deletedAtMs: remote.deletedAtMs,
-              })
-              .where(eq(budgets.id, remote.id))
-              .run();
-            tx.delete(syncOutbox)
-              .where(
-                and(
-                  eq(syncOutbox.entityType, 'budget'),
-                  eq(syncOutbox.entityId, remote.id),
-                  lte(syncOutbox.clientUpdatedAtMs, remote.updatedAtMs),
-                ),
-              )
-              .run();
+          } else {
+            const minCreatedAtMs = Math.min(local.createdAtMs, remote.createdAtMs);
+            if (remote.updatedAtMs > local.updatedAtMs) {
+              tx.update(budgets)
+                .set({
+                  limitCents: remote.limitCents,
+                  createdAtMs: minCreatedAtMs,
+                  updatedAtMs: remote.updatedAtMs,
+                  deletedAtMs: remote.deletedAtMs,
+                })
+                .where(eq(budgets.id, remote.id))
+                .run();
+              tx.delete(syncOutbox)
+                .where(
+                  and(
+                    eq(syncOutbox.entityType, 'budget'),
+                    eq(syncOutbox.entityId, remote.id),
+                    lte(syncOutbox.clientUpdatedAtMs, remote.updatedAtMs),
+                  ),
+                )
+                .run();
+            } else if (minCreatedAtMs < local.createdAtMs) {
+              tx.update(budgets)
+                .set({ createdAtMs: minCreatedAtMs })
+                .where(eq(budgets.id, remote.id))
+                .run();
+              const outboxRows = tx
+                .select()
+                .from(syncOutbox)
+                .where(and(eq(syncOutbox.entityType, 'budget'), eq(syncOutbox.entityId, remote.id)))
+                .all();
+              for (const outboxRow of outboxRows) {
+                try {
+                  const payload = JSON.parse(outboxRow.payloadJson) as Record<string, unknown>;
+                  if (typeof payload.createdAtMs === 'number' && payload.createdAtMs > minCreatedAtMs) {
+                    payload.createdAtMs = minCreatedAtMs;
+                    tx.update(syncOutbox)
+                      .set({ payloadJson: JSON.stringify(payload) })
+                      .where(eq(syncOutbox.id, outboxRow.id))
+                      .run();
+                  }
+                } catch {
+                  // Ignore malformed outbox payloads
+                }
+              }
+            }
           }
         } else if (collectionName === 'loans') {
           const parsed = loanDocSchema.safeParse(rawWithId);

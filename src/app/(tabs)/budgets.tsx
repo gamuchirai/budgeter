@@ -1,52 +1,325 @@
-import { useRouter } from 'expo-router';
-import { View } from 'react-native';
+import { useMemo } from 'react';
+import { Pressable, RefreshControl, View } from 'react-native';
 
-import { AppText, Badge, Button, Card, Icon, Screen } from '@/components/ui';
+import { AppText, Button, Card, Icon, PeriodPickerSheet, Screen } from '@/components/ui';
+import { BudgetAlertBanner } from '@/features/budgets/components/BudgetAlertBanner';
+import { BudgetCategoryCard } from '@/features/budgets/components/BudgetCategoryCard';
+import { BudgetDetailSheet } from '@/features/budgets/components/BudgetDetailSheet';
+import { BudgetFormSheet } from '@/features/budgets/components/BudgetFormSheet';
+import { BudgetSummaryCard } from '@/features/budgets/components/BudgetSummaryCard';
+import { CategoryFormModal } from '@/features/budgets/components/CategoryFormModal';
+import { UnbudgetedSpendingSection } from '@/features/budgets/components/UnbudgetedSpendingSection';
+import { useBudgetsDashboard } from '@/features/budgets/use-budgets-dashboard';
 import { colors, radii, spacing } from '@/theme/tokens';
 
-export default function BudgetsPlaceholderScreen() {
-  const router = useRouter();
+/**
+ * Live `Monthly Budgets` tab screen backed by local SQLite snapshots,
+ * threshold alerts, sequential CRUD modals, and previous-month copy.
+ */
+export default function BudgetsScreen() {
+  const {
+    loadState,
+    snapshot,
+    error,
+    refreshing,
+    currentDate,
+    modalState,
+    detailTransactions,
+    detailBudget,
+    formError,
+    categoryFormError,
+    isSubmitting,
+    refresh,
+    retry,
+    setSelectedPeriodOffset,
+    openPeriodPicker,
+    openDetail,
+    openCreateForm,
+    openEditForm,
+    openCategoryForm,
+    closeCategoryForm,
+    closeModal,
+    saveBudget,
+    deleteBudget,
+    copyFromLastMonth,
+    dismissAlertBanner,
+    saveCategory,
+  } = useBudgetsDashboard();
+
+  const budgetedCategoryIds = useMemo(
+    () => new Set(snapshot?.budgetItems.map((item) => item.category.id) ?? []),
+    [snapshot?.budgetItems],
+  );
+
+  if (loadState === 'loading') {
+    return (
+      <Screen edges={['top']} contentContainerStyle={{ paddingBottom: 120, gap: spacing.lg }}>
+        <View style={{ paddingTop: spacing.sm, gap: spacing.xs }}>
+          <AppText variant="title">Monthly Budgets</AppText>
+          <AppText variant="meta" tone="secondary">
+            Loading category spending caps...
+          </AppText>
+        </View>
+        <Card style={{ height: 112, backgroundColor: colors.surfaceMuted }}>
+          <View />
+        </Card>
+        <Card style={{ height: 96, backgroundColor: colors.surfaceMuted }}>
+          <View />
+        </Card>
+        <Card style={{ height: 96, backgroundColor: colors.surfaceMuted }}>
+          <View />
+        </Card>
+      </Screen>
+    );
+  }
+
+  if (loadState === 'error' || loadState === 'validation_error') {
+    return (
+      <Screen edges={['top']} contentContainerStyle={{ paddingBottom: 120, gap: spacing.lg }}>
+        <View style={{ paddingTop: spacing.sm }}>
+          <AppText variant="title">Monthly Budgets</AppText>
+        </View>
+        <Card style={{ gap: spacing.md }}>
+          <AppText variant="sectionHeading" tone="expense">
+            Unable to load budgets
+          </AppText>
+          <AppText variant="body" tone="secondary">
+            {error?.message ?? 'An unexpected storage error occurred.'}
+          </AppText>
+          <Button label="Retry" variant="primary" onPress={retry} />
+        </Card>
+      </Screen>
+    );
+  }
+
+  if (!snapshot) {
+    return (
+      <Screen edges={['top']} contentContainerStyle={{ paddingBottom: 120, gap: spacing.lg }}>
+        <View style={{ paddingTop: spacing.sm }}>
+          <AppText variant="title">Monthly Budgets</AppText>
+        </View>
+        <Card style={{ gap: spacing.md }}>
+          <AppText variant="sectionHeading">No household set up yet</AppText>
+          <AppText variant="body" tone="secondary">
+            Create or join a family household to set monthly category budgets and track shared
+            spending.
+          </AppText>
+        </Card>
+      </Screen>
+    );
+  }
+
+  const copyHeaderLabel =
+    snapshot.copyableFromPrevCount === 1
+      ? 'Copy 1 from last month'
+      : `Copy ${snapshot.copyableFromPrevCount} from last month`;
 
   return (
-    <Screen edges={['top']} contentContainerStyle={{ paddingBottom: 120, gap: spacing.lg }}>
-      <View style={{ paddingTop: spacing.sm, gap: spacing.xs }}>
-        <AppText variant="title">Monthly Budgets</AppText>
-        <AppText variant="meta" tone="secondary">
-          Per-category spending caps and threshold alerts
-        </AppText>
-      </View>
-
-      <Card style={{ gap: spacing.md }}>
-        <View style={{ flexDirection: 'row', alignItems: 'center', gap: spacing.md }}>
-          <View
+    <Screen
+      scroll
+      edges={['top']}
+      contentContainerStyle={{ paddingBottom: 120, gap: spacing.md }}
+      scrollProps={{
+        refreshControl: (
+          <RefreshControl refreshing={refreshing} onRefresh={refresh} tintColor={colors.brand} />
+        ),
+      }}
+    >
+      <View
+        style={{
+          paddingTop: spacing.sm,
+          flexDirection: 'row',
+          alignItems: 'center',
+          justifyContent: 'space-between',
+          gap: spacing.sm,
+          flexWrap: 'wrap',
+        }}
+      >
+        <View style={{ flex: 1, minWidth: 0, gap: spacing.xs }}>
+          <AppText variant="title">Monthly Budgets</AppText>
+          <Pressable
+            onPress={openPeriodPicker}
+            accessibilityRole="button"
+            accessibilityLabel={`Select billing period, currently ${snapshot.selectedPeriod.label}`}
             style={{
-              width: 44,
-              height: 44,
-              borderRadius: radii.pillCard,
-              backgroundColor: colors.brandTint,
+              alignSelf: 'flex-start',
+              minHeight: spacing.minTouch,
+              paddingHorizontal: spacing.md,
+              borderRadius: radii.full,
+              backgroundColor: colors.bgCard,
+              borderWidth: 1,
+              borderColor: colors.borderSubtle,
+              flexDirection: 'row',
               alignItems: 'center',
-              justifyContent: 'center',
+              gap: spacing.xs,
             }}
           >
-            <Icon name="budgets" size={22} color={colors.brand} />
-          </View>
-          <View style={{ flex: 1, minWidth: 0, gap: spacing.xs }}>
-            <Badge label="Coming in Slice 3" tone="brand" />
-            <AppText variant="sectionHeading">Category Budgets & Alerts</AppText>
-          </View>
+            <AppText variant="meta" weight="semibold" numberOfLines={1}>
+              {snapshot.household.budgetResetDay > 1
+                ? `${snapshot.selectedPeriod.label} · ${snapshot.selectedPeriod.rangeLabel}`
+                : snapshot.selectedPeriod.label}
+            </AppText>
+            <Icon name="chevronDown" size={16} color={colors.textSecondary} />
+          </Pressable>
         </View>
 
-        <AppText variant="body" tone="secondary">
-          Track monthly category caps with color-coded progress bars, copy limits from last month,
-          and monitor household spending in real time.
-        </AppText>
+        <Pressable
+          onPress={() => openCreateForm(null)}
+          accessibilityRole="button"
+          accessibilityLabel="New Budget"
+          style={{
+            minHeight: spacing.minTouch,
+            minWidth: spacing.minTouch,
+            paddingHorizontal: spacing.md,
+            borderRadius: radii.full,
+            backgroundColor: colors.brand,
+            flexDirection: 'row',
+            alignItems: 'center',
+            justifyContent: 'center',
+            gap: spacing.xs,
+          }}
+        >
+          <Icon name="plus" size={16} color={colors.textInverse} />
+          <AppText variant="caption" weight="bold" tone="inverse">
+            + New Budget
+          </AppText>
+        </Pressable>
+      </View>
 
-        <Button
-          label="Back to Home"
-          variant="secondary"
-          onPress={() => router.navigate('/')}
-        />
-      </Card>
+      {snapshot.alertBanner ? (
+        <BudgetAlertBanner banner={snapshot.alertBanner} onDismiss={dismissAlertBanner} />
+      ) : null}
+
+      <BudgetSummaryCard
+        periodLabel={snapshot.selectedPeriod.label}
+        rangeLabel={snapshot.selectedPeriod.rangeLabel}
+        budgetResetDay={snapshot.household.budgetResetDay}
+        selectedOffset={snapshot.selectedOffset}
+        cycleDaysRemaining={snapshot.cycleDaysRemaining}
+        budgetedSpentCents={snapshot.budgetedSpentCents}
+        totalAllocatedCents={snapshot.totalAllocatedCents}
+        progressRatio={snapshot.summaryProgressRatio}
+        currencyCode={snapshot.household.baseCurrency}
+      />
+
+      {snapshot.budgetItems.length > 0 && snapshot.copyableFromPrevCount > 0 ? (
+        <Pressable
+          onPress={copyFromLastMonth}
+          accessibilityRole="button"
+          accessibilityLabel={copyHeaderLabel}
+          style={{
+            alignSelf: 'flex-start',
+            minHeight: spacing.minTouch,
+            paddingHorizontal: spacing.md,
+            borderRadius: radii.full,
+            backgroundColor: colors.brandTint,
+            borderWidth: 1,
+            borderColor: colors.brandTintBorder,
+            alignItems: 'center',
+            justifyContent: 'center',
+          }}
+        >
+          <AppText variant="caption" weight="bold" tone="brand">
+            {copyHeaderLabel}
+          </AppText>
+        </Pressable>
+      ) : null}
+
+      {snapshot.budgetItems.length === 0 ? (
+        <Card style={{ gap: spacing.md, alignItems: 'flex-start' }}>
+          <AppText variant="sectionHeading">No budgets for {snapshot.selectedPeriod.label}</AppText>
+          <AppText variant="body" tone="secondary">
+            Set spending limits per category so your family catches overspending early.
+          </AppText>
+          <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: spacing.sm, width: '100%' }}>
+            {snapshot.copyableFromPrevCount > 0 ? (
+              <Button
+                label="Copy from last month"
+                variant="primary"
+                onPress={copyFromLastMonth}
+                style={{ flexGrow: 1 }}
+              />
+            ) : null}
+            <Button
+              label="Create a budget"
+              variant={snapshot.copyableFromPrevCount > 0 ? 'secondary' : 'primary'}
+              onPress={() => openCreateForm(null)}
+              style={{ flexGrow: 1 }}
+            />
+          </View>
+        </Card>
+      ) : (
+        <View style={{ gap: spacing.sm }}>
+          {snapshot.budgetItems.map((item) => (
+            <BudgetCategoryCard
+              key={item.budget.id}
+              item={item}
+              currencyCode={snapshot.household.baseCurrency}
+              onPress={() => openDetail(item.budget.id)}
+            />
+          ))}
+        </View>
+      )}
+
+      <UnbudgetedSpendingSection
+        items={snapshot.unbudgetedItems}
+        currencyCode={snapshot.household.baseCurrency}
+        onSetBudget={(categoryId) => openCreateForm(categoryId)}
+      />
+
+      <PeriodPickerSheet
+        visible={modalState.type === 'period_picker'}
+        periods={snapshot.periods}
+        selectedOffset={snapshot.selectedOffset}
+        budgetResetDay={snapshot.household.budgetResetDay}
+        onSelect={setSelectedPeriodOffset}
+        onClose={closeModal}
+      />
+
+      <BudgetDetailSheet
+        visible={modalState.type === 'detail' && detailBudget !== null}
+        item={detailBudget}
+        transactions={detailTransactions}
+        currentDate={currentDate}
+        currencyCode={snapshot.household.baseCurrency}
+        isSubmitting={isSubmitting}
+        onEditLimit={openEditForm}
+        onDelete={(budgetId) => {
+          void deleteBudget(budgetId);
+        }}
+        onClose={closeModal}
+      />
+
+      <BudgetFormSheet
+        visible={modalState.type === 'form'}
+        mode={modalState.type === 'form' ? modalState.mode : 'create'}
+        categories={snapshot.expenseCategories}
+        budgetedCategoryIds={budgetedCategoryIds}
+        initialCategoryId={modalState.type === 'form' ? modalState.draftCategoryId : null}
+        initialAmountText={modalState.type === 'form' ? modalState.draftAmountText : ''}
+        currencyCode={snapshot.household.baseCurrency}
+        error={formError}
+        isSubmitting={isSubmitting}
+        onOpenNewCategory={openCategoryForm}
+        onSave={(categoryId, amountText) => {
+          void saveBudget(categoryId, amountText);
+        }}
+        onClose={closeModal}
+      />
+
+      <CategoryFormModal
+        visible={modalState.type === 'category_form'}
+        error={categoryFormError}
+        isSubmitting={isSubmitting}
+        onSave={(input) => {
+          if (modalState.type !== 'category_form') return;
+          void saveCategory({
+            ...input,
+            returnDraftAmountText: modalState.returnDraftAmountText,
+          });
+        }}
+        onClose={closeCategoryForm}
+      />
     </Screen>
   );
 }

@@ -465,7 +465,7 @@ describe('repositories and rollup queries (real SQLite)', () => {
   });
 
   // covers: AC-1, AC-2, AC-7
-  it('uses deterministic budget IDs, prevents restoring deleted budgets, and excludes soft deleted categories from period progress', () => {
+  it('uses deterministic budget IDs, restores deleted budgets, and excludes soft deleted categories from period progress', () => {
     const activeCat = createCategory(
       { householdId, name: 'Groceries', kind: 'expense', icon: '🛒', colorToken: '#34A853', sortOrder: 0 },
       testDb.db,
@@ -532,11 +532,18 @@ describe('repositories and rollup queries (real SQLite)', () => {
     expect(softDeleteBudget({ householdId, budgetId: updatedBudget.value.id }, testDb.db)).toMatchObject({
       ok: true,
     });
-    const restoreBlocked = upsertBudget(
+    const restoredBudget = upsertBudget(
       { householdId, categoryId: activeCat.value.id, monthKey: '2026-11', limitCents: 60_000 },
       testDb.db,
     );
-    expect(restoreBlocked).toMatchObject({ ok: false, error: { code: 'CONSTRAINT_ERROR' } });
+    expect(restoredBudget).toMatchObject({
+      ok: true,
+      value: {
+        id: updatedBudget.value.id,
+        limitCents: 60_000,
+        deletedAtMs: null,
+      },
+    });
     expect(listActiveCategories(householdId, 'expense', testDb.db)).toMatchObject({
       ok: true,
       value: [expect.objectContaining({ id: activeCat.value.id })],

@@ -84,6 +84,14 @@ export function mapFirebaseAuthError(error: unknown): AuthError {
     case 'auth/invalid-api-key':
       return { code: 'config_error', message, cause: error };
     default:
+      if (message.includes('CONFIGURATION_NOT_FOUND')) {
+        return {
+          code: 'config_error',
+          message:
+            'Firebase Authentication is not enabled for this project. Enable Email link sign-in in the Firebase Console.',
+          cause: error,
+        };
+      }
       return { code: 'unknown', message, cause: error };
   }
 }

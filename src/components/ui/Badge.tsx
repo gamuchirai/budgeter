@@ -3,7 +3,7 @@ import { View, type StyleProp, type ViewStyle } from 'react-native';
 import { AppText, type AppTextTone } from './AppText';
 import { colors, radii, spacing } from '@/theme/tokens';
 
-export type BadgeTone = 'warning' | 'brand' | 'income' | 'neutral';
+export type BadgeTone = 'warning' | 'danger' | 'brand' | 'income' | 'neutral';
 
 export interface BadgeProps {
   readonly label: string;
@@ -16,6 +16,7 @@ const BADGE_STYLES: Record<
   { readonly backgroundColor: string; readonly textTone: AppTextTone }
 > = {
   warning: { backgroundColor: colors.badgeWarnBg, textTone: 'warning' },
+  danger: { backgroundColor: colors.badgeDangerBg, textTone: 'expense' },
   brand: { backgroundColor: colors.brandTint, textTone: 'brand' },
   income: { backgroundColor: colors.incomeTint, textTone: 'income' },
   neutral: { backgroundColor: colors.surfaceSubtle, textTone: 'secondary' },

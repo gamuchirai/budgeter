@@ -293,3 +293,28 @@ export function listSelectablePeriods(
   }
   return periods;
 }
+
+/**
+ * Returns the previous `'YYYY-MM'` month key for a valid `'YYYY-MM'` string.
+ */
+export function getPreviousMonthKey(monthKey: string): string {
+  if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(monthKey)) {
+    throw new RangeError(`Expected YYYY-MM monthKey, got ${monthKey}`);
+  }
+  const [yearStr, monthStr] = monthKey.split('-');
+  const prev = shiftYearMonth(Number(yearStr), Number(monthStr), -1);
+  return `${prev.year}-${String(prev.month).padStart(2, '0')}`;
+}
+
+/**
+ * Computes the whole calendar day count remaining between `currentDate` and
+ * the local calendar date of exclusive `endMs` (clamped to `>= 0`).
+ */
+export function getCycleDaysRemaining(currentDate: LocalCalendarDate, endMs: number): number {
+  assertValidCalendarDate(currentDate);
+  const endDate = toLocalCalendarDate(new Date(endMs));
+  const currentUtcMs = Date.UTC(currentDate.year, currentDate.month - 1, currentDate.day);
+  const endUtcMs = Date.UTC(endDate.year, endDate.month - 1, endDate.day);
+  const diffDays = Math.round((endUtcMs - currentUtcMs) / 86_400_000);
+  return Math.max(0, diffDays);
+}

@@ -109,6 +109,9 @@ export default ({ config }: ConfigContext): ExpoConfig => ({
     [
       'expo-build-properties',
       {
+        android: {
+          kotlinVersion: '2.4.0',
+        },
         ios: {
           useFrameworks: 'dynamic',
         },
@@ -131,5 +134,11 @@ export default ({ config }: ConfigContext): ExpoConfig => ({
   experiments: {
     typedRoutes: true,
     reactCompiler: true,
+  },
+  extra: {
+    ...config.extra,
+    eas: {
+      projectId: '43a0ff6f-7cb2-4110-9f78-dfe1c09aabb8',
+    },
   },
 });
