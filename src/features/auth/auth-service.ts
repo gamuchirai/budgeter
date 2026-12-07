@@ -12,6 +12,7 @@ import {
 import { GoogleSignin } from '@react-native-google-signin/google-signin';
 import { Platform } from 'react-native';
 import { configureGoogleSignIn, ensureAuthReady } from '../../lib/firebase';
+import { createLogger, diagnoseError } from '../../lib/logger';
 import { ok, type Result } from '../../lib/result';
 import {
   authErr,
@@ -24,6 +25,8 @@ import {
   getAuthSessionState,
   setPendingMagicLink,
 } from './session-repository';
+
+const log = createLogger('auth');
 
 export const MAGIC_LINK_RESEND_COOLDOWN_MS = 60_000;
 const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
@@ -92,11 +95,19 @@ export async function signInWithGoogle(): Promise<
     return ok(userCredential.user);
   } catch (error) {
     const mapped = mapGoogleSignInError(error);
-    if (mapped.code !== 'unknown') {
-      return authErr(mapped.code, mapped.message, error);
+    const finalMapped = mapped.code !== 'unknown' ? mapped : mapFirebaseAuthError(error);
+    const diag = diagnoseError(error);
+    if (finalMapped.code === 'cancelled') {
+      log.state('Google Sign-In cancelled');
+    } else {
+      log.error('Google Sign-In failed', error, {
+        mappedCode: finalMapped.code,
+        category: diag.category,
+        rawCode: diag.rawCode,
+        diagnosis: diag.diagnosis,
+      });
     }
-    const fbMapped = mapFirebaseAuthError(error);
-    return authErr(fbMapped.code, fbMapped.message, error);
+    return authErr(finalMapped.code, finalMapped.message, error);
   }
 }
 
@@ -142,6 +153,13 @@ export async function requestEmailMagicLink(
     return ok({ email, sentAtMs: nowMs });
   } catch (error) {
     const mapped = mapFirebaseAuthError(error);
+    const diag = diagnoseError(error);
+    log.error('sendSignInLinkToEmail failed', error, {
+      mappedCode: mapped.code,
+      category: diag.category,
+      rawCode: diag.rawCode,
+      diagnosis: diag.diagnosis,
+    });
     return authErr(mapped.code, mapped.message, error);
   }
 }
@@ -183,6 +201,14 @@ export async function completeEmailMagicLink(
     return ok(userCredential.user);
   } catch (error) {
     const mapped = mapFirebaseAuthError(error);
+    const diag = diagnoseError(error);
+    log.error('signInWithEmailLink failed', error, {
+      mappedCode: mapped.code,
+      category: diag.category,
+      rawCode: diag.rawCode,
+      diagnosis: diag.diagnosis,
+      url,
+    });
     return authErr(mapped.code, mapped.message, error);
   }
 }

@@ -11,7 +11,7 @@ import {
   type JoinHouseholdByCodeRequest,
 } from '../../lib/functions-client';
 import { err, ok, type Result, type StorageError } from '../../lib/result';
-import { createLogger } from '../../lib/logger';
+import { createLogger, diagnoseError } from '../../lib/logger';
 import { getHousehold } from '../households/repository';
 import { getActiveMemberByUserId } from '../members/repository';
 import { syncEngine } from '../sync/engine';
@@ -111,8 +111,14 @@ export const useAuthStore = create<AuthState>((set, get) => {
     log.state('Household bootstrap started', { householdId });
     const res = await syncEngine.bootstrap(householdId, uid);
     if (!res.ok) {
+      const diag = diagnoseError(res.error.cause ?? res.error);
       if (res.error.code === 'PERMISSION_DENIED') {
-        log.warn('Household bootstrap permission denied, routing to onboarding', { householdId });
+        log.warn('Household bootstrap permission denied, routing to onboarding', {
+          householdId,
+          category: diag.category,
+          rawCode: diag.rawCode,
+          diagnosis: diag.diagnosis,
+        });
         setLastSignedInUid(uid);
         set({
           status: 'needs_onboarding',
@@ -122,7 +128,13 @@ export const useAuthStore = create<AuthState>((set, get) => {
         });
         return;
       }
-      log.warn('Household bootstrap failed', { householdId, code: res.error.code });
+      log.error('Household bootstrap failed', res.error.cause ?? res.error, {
+        householdId,
+        code: res.error.code,
+        category: diag.category,
+        rawCode: diag.rawCode,
+        diagnosis: diag.diagnosis,
+      });
       set({ status: 'bootstrap_error', error: res.error });
       return;
     }
@@ -170,8 +182,9 @@ export const useAuthStore = create<AuthState>((set, get) => {
       const member = memberRes.ok ? memberRes.value : null;
       const householdRes = member ? getHousehold(member.householdId) : null;
       const household = householdRes?.ok ? householdRes.value : null;
+      const bootstrapComplete = hasCompleteLocalBootstrap();
 
-      if (member && household && hasCompleteLocalBootstrap()) {
+      if (member && household && bootstrapComplete) {
         log.state('Auth offline fast path ready', { householdId: household.id });
         set({
           status: 'ready',
@@ -184,10 +197,24 @@ export const useAuthStore = create<AuthState>((set, get) => {
         void syncEngine.pullAndFlush(household.id, user.uid);
         return;
       }
+
+      log.debug('Offline fast path skipped, querying Firestore', {
+        hasMember: Boolean(member),
+        hasHousehold: Boolean(household),
+        bootstrapComplete,
+      });
+    } else {
+      log.debug('Offline fast path bypassed, querying Firestore', {
+        allowOfflineFastPath: options.allowOfflineFastPath,
+        uidMismatch,
+        hasMatchingLastUid: session?.lastSignedInUid === user.uid,
+      });
     }
 
+    let step: 'init_firestore' | 'read_user_doc' | 'bootstrap_sync' = 'init_firestore';
     try {
       const gateway = await createFirestoreSyncGateway();
+      step = 'read_user_doc';
       const lookup = await gateway.getUserLookup(user.uid);
       if (!lookup) {
         log.state('Auth status resolved', { status: 'needs_onboarding' });
@@ -199,13 +226,24 @@ export const useAuthStore = create<AuthState>((set, get) => {
         });
         return;
       }
+      step = 'bootstrap_sync';
       await bootstrapAndEnterReady(lookup.householdId, user.uid, lookup.memberId);
     } catch (cause) {
+      const diag = diagnoseError(cause);
       const message =
         cause instanceof Error
           ? cause.message
-          : 'Unable to check your household status. Please try again.';
-      log.warn('Household lookup failed during auth resolution', { code: 'network_error' });
+          : typeof cause === 'object' && cause !== null && 'message' in cause
+            ? String((cause as { message: unknown }).message)
+            : 'Unable to check your household status. Please try again.';
+      log.error('Household lookup failed during auth resolution', cause, {
+        step,
+        category: diag.category,
+        rawCode: diag.rawCode,
+        diagnosis: diag.diagnosis,
+        useEmulator: process.env.EXPO_PUBLIC_USE_FIREBASE_EMULATOR === 'true',
+        emulatorHostOverride: process.env.EXPO_PUBLIC_FIREBASE_EMULATOR_HOST?.trim() || null,
+      });
       set({
         status: 'bootstrap_error',
         error: { code: 'network_error', message, cause },

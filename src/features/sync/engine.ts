@@ -14,7 +14,7 @@ import {
   type SyncOutboxRow,
 } from '../../db/schema';
 import { err, ok, storageErr, type Result, type StorageError } from '../../lib/result';
-import { createLogger } from '../../lib/logger';
+import { createLogger, diagnoseError } from '../../lib/logger';
 import {
   createFirestoreSyncGateway,
   type RemoteBatchOperation,
@@ -1193,30 +1193,57 @@ export function createSyncEngine(deps: SyncEngineDependencies = {}): SyncEngine 
   }
 
   function handleTopLevelSyncFailure(error: unknown): Result<never, StorageError> {
+    const diag = diagnoseError(error);
     if (error instanceof RemoteValidationError) {
       const message = sanitizeErrorMessage(error);
-      log.warn('Sync remote validation failed', { message });
+      log.warn('Sync remote validation failed', {
+        message,
+        category: diag.category,
+        rawCode: diag.rawCode,
+        diagnosis: diag.diagnosis,
+      });
       useSyncStore.getState().setSyncStatus('error', message);
       return storageErr('VALIDATION_ERROR', message, error);
     }
     const kind = classifyRemoteError(error);
     const message = sanitizeErrorMessage(error);
     if (kind === 'unauthenticated') {
-      log.warn('Sync paused due to unauthenticated state', { message });
+      log.warn('Sync paused due to unauthenticated state', {
+        message,
+        category: diag.category,
+        rawCode: diag.rawCode,
+        diagnosis: diag.diagnosis,
+      });
       useSyncStore.getState().setSyncStatus('paused_auth', message);
       return storageErr('UNAUTHENTICATED', message, error);
     }
     if (kind === 'offline') {
-      log.warn('Sync offline fallback', { message });
+      log.warn('Sync offline or unreachable fallback', {
+        message,
+        category: diag.category,
+        rawCode: diag.rawCode,
+        diagnosis: diag.diagnosis,
+        error,
+      });
       useSyncStore.getState().setSyncStatus('offline', message);
       return storageErr('NETWORK_UNAVAILABLE', message, error);
     }
     if (kind === 'non_retryable') {
-      log.error('Sync non-retryable failure', error, { message });
+      log.error('Sync non-retryable failure', error, {
+        message,
+        category: diag.category,
+        rawCode: diag.rawCode,
+        diagnosis: diag.diagnosis,
+      });
       useSyncStore.getState().setSyncStatus('error', message);
       return storageErr('PERMISSION_DENIED', message, error);
     }
-    log.error('Sync transient or unexpected failure', error, { message });
+    log.error('Sync transient or unexpected failure', error, {
+      message,
+      category: diag.category,
+      rawCode: diag.rawCode,
+      diagnosis: diag.diagnosis,
+    });
     useSyncStore.getState().setSyncStatus('error', message);
     return storageErr('SQLITE_ERROR', message, error);
   }

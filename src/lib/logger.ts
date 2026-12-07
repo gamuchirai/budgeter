@@ -5,6 +5,8 @@ export type LogScope =
   | 'navigation'
   | 'sync'
   | 'db'
+  | 'firebase'
+  | 'functions'
   | 'transactions'
   | 'budgets'
   | 'loans'
@@ -285,5 +287,161 @@ export function createLogger(scope: LogScope): ScopedLogger {
     error(message, error, meta) {
       emitLog('error', scope, 'error', message, meta, error);
     },
+  };
+}
+
+export type FailureCategory =
+  | 'emulator_unreachable'
+  | 'timeout'
+  | 'offline_or_unreachable'
+  | 'permission_denied'
+  | 'unauthenticated'
+  | 'config_or_init'
+  | 'unknown';
+
+export interface ErrorDiagnosis {
+  readonly category: FailureCategory;
+  readonly rawCode: string | null;
+  readonly rawMessage: string;
+  readonly diagnosis: string;
+}
+
+function extractRawCode(error: unknown, depth: number = 0): string | null {
+  if (!error || typeof error !== 'object' || depth > 3) {
+    return null;
+  }
+  const record = error as Record<string, unknown>;
+  if (typeof record.code === 'string' && record.code.trim()) {
+    return record.code.trim();
+  }
+  if (typeof record.code === 'number') {
+    return String(record.code);
+  }
+  if ('cause' in record && record.cause !== undefined) {
+    return extractRawCode(record.cause, depth + 1);
+  }
+  return null;
+}
+
+function extractRawMessage(error: unknown): string {
+  if (error instanceof Error) {
+    return error.message || error.name || 'Error';
+  }
+  if (error && typeof error === 'object' && 'message' in error) {
+    const msg = (error as { message?: unknown }).message;
+    if (typeof msg === 'string' && msg.trim()) {
+      return msg;
+    }
+  }
+  if (typeof error === 'string') {
+    return error;
+  }
+  return String(error ?? 'Unknown error');
+}
+
+/**
+ * Classifies an unknown Firebase, network, or local storage error into an actionable
+ * diagnostic summary so Metro and logcat outputs pinpoint what failed and why.
+ */
+export function diagnoseError(
+  error: unknown,
+  options: { readonly useEmulator?: boolean } = {},
+): ErrorDiagnosis {
+  const rawCode = extractRawCode(error);
+  const rawMessage = extractRawMessage(error);
+  const normalizedCode = (rawCode ?? '').toLowerCase();
+  const normalizedMsg = rawMessage.toLowerCase();
+  const name = error instanceof Error ? error.name : '';
+  const useEmulator =
+    options.useEmulator ?? process.env.EXPO_PUBLIC_USE_FIREBASE_EMULATOR === 'true';
+
+  if (
+    normalizedCode.includes('firestore_init_error') ||
+    normalizedCode.includes('config_error') ||
+    normalizedCode.includes('invalid-argument') ||
+    normalizedCode.includes('failed-precondition')
+  ) {
+    return {
+      category: 'config_or_init',
+      rawCode,
+      rawMessage,
+      diagnosis: 'Firebase SDK initialization or project configuration failed',
+    };
+  }
+
+  if (
+    name === 'AbortError' ||
+    normalizedCode.includes('deadline-exceeded') ||
+    normalizedCode.includes('timeout') ||
+    /timed?\s*out|aborted/.test(normalizedMsg)
+  ) {
+    return {
+      category: 'timeout',
+      rawCode,
+      rawMessage,
+      diagnosis: useEmulator
+        ? 'Request timed out waiting for the local Firebase Emulator to respond'
+        : 'Request timed out waiting for Firebase or Hearth servers to respond',
+    };
+  }
+
+  const looksNetworkFailure =
+    normalizedCode.includes('unavailable') ||
+    normalizedCode.includes('network-request-failed') ||
+    normalizedCode.includes('network_error') ||
+    /unavailable|network|offline|econnrefused|enotfound|enetunreach|eai_again|unable to resolve host|failed to connect|socket|connection refused/.test(
+      normalizedMsg,
+    );
+
+  if (looksNetworkFailure) {
+    if (useEmulator) {
+      return {
+        category: 'emulator_unreachable',
+        rawCode,
+        rawMessage,
+        diagnosis:
+          'Cannot reach local Firebase Emulator (check that emulators are running and EXPO_PUBLIC_FIREBASE_EMULATOR_HOST is reachable from this device)',
+      };
+    }
+    return {
+      category: 'offline_or_unreachable',
+      rawCode,
+      rawMessage,
+      diagnosis:
+        'Cannot reach Firebase over the network (device offline, DNS resolution failure, blocked port/firewall, or Firestore unreachable)',
+    };
+  }
+
+  if (
+    normalizedCode.includes('permission-denied') ||
+    normalizedCode.includes('permission_denied') ||
+    normalizedCode.includes('forbidden')
+  ) {
+    return {
+      category: 'permission_denied',
+      rawCode,
+      rawMessage,
+      diagnosis: 'Firebase rejected access (Firestore security rules or permission denied)',
+    };
+  }
+
+  if (
+    normalizedCode.includes('unauthenticated') ||
+    normalizedCode.includes('user-token-expired') ||
+    normalizedCode.includes('invalid-user-token')
+  ) {
+    return {
+      category: 'unauthenticated',
+      rawCode,
+      rawMessage,
+      diagnosis: 'Firebase rejected the auth session (expired token, revoked user, or signed out)',
+    };
+  }
+
+  return {
+    category: 'unknown',
+    rawCode,
+    rawMessage,
+    diagnosis: 'Unexpected failure (inspect rawCode and error message)',
   };
 }

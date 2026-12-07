@@ -1,4 +1,4 @@
-import { createLogger } from '@/lib/logger';
+import { createLogger, diagnoseError } from '@/lib/logger';
 
 describe('createLogger', () => {
   const globalWithDev = globalThis as typeof globalThis & { __DEV__?: boolean };
@@ -189,5 +189,56 @@ describe('createLogger', () => {
     expect(deepPayload.a.b.c.d.e).toBe('[MaxDepth]');
 
     expect(() => log.error('Hostile object', hostile)).not.toThrow();
+  });
+});
+
+describe('diagnoseError', () => {
+  it('classifies offline/unreachable Firebase, emulator unreachable, timeout, and permission errors', () => {
+    const offlineErr = Object.assign(new Error('Unable to resolve host firestore.googleapis.com'), {
+      code: 'firestore/unavailable',
+    });
+    expect(diagnoseError(offlineErr, { useEmulator: false })).toEqual(
+      expect.objectContaining({
+        category: 'offline_or_unreachable',
+        rawCode: 'firestore/unavailable',
+      }),
+    );
+
+    expect(diagnoseError(offlineErr, { useEmulator: true })).toEqual(
+      expect.objectContaining({
+        category: 'emulator_unreachable',
+        rawCode: 'firestore/unavailable',
+      }),
+    );
+
+    const abortErr = new Error('Aborted');
+    abortErr.name = 'AbortError';
+    expect(diagnoseError(abortErr)).toEqual(
+      expect.objectContaining({
+        category: 'timeout',
+      }),
+    );
+
+    const permErr = Object.assign(new Error('Missing permissions'), {
+      code: 'firestore/permission-denied',
+    });
+    expect(diagnoseError(permErr)).toEqual(
+      expect.objectContaining({
+        category: 'permission_denied',
+        rawCode: 'firestore/permission-denied',
+      }),
+    );
+
+    const wrappedInitErr = {
+      code: 'FIRESTORE_INIT_ERROR',
+      message: 'Native module unavailable',
+    };
+    expect(diagnoseError(wrappedInitErr)).toEqual(
+      expect.objectContaining({
+        category: 'config_or_init',
+        rawCode: 'FIRESTORE_INIT_ERROR',
+        rawMessage: 'Native module unavailable',
+      }),
+    );
   });
 });

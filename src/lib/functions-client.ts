@@ -6,7 +6,10 @@ import {
   type AuthError,
 } from '../features/auth/errors';
 import { getFirebaseEmulatorHost } from './firebase';
+import { createLogger, diagnoseError } from './logger';
 import { ok, type Result } from './result';
+
+const log = createLogger('functions');
 
 const DEFAULT_FUNCTIONS_REGION = 'us-central1';
 const DEFAULT_CALL_TIMEOUT_MS = 15_000;
@@ -82,10 +85,19 @@ export async function callCloudFunction<TInput, TOutput>(
       idToken = currentUser ? await currentUser.getIdToken() : null;
     }
   } catch (cause) {
+    const diag = diagnoseError(cause);
+    log.warn('Cloud Function auth token unavailable', {
+      name,
+      category: diag.category,
+      rawCode: diag.rawCode,
+      diagnosis: diag.diagnosis,
+      cause,
+    });
     return authErr('unauthenticated', 'Unable to verify your sign-in session.', cause);
   }
 
   if (!idToken) {
+    log.warn('Cloud Function skipped: no Firebase ID token', { name });
     return authErr('unauthenticated', 'Please sign in before continuing.');
   }
 
@@ -93,6 +105,8 @@ export async function callCloudFunction<TInput, TOutput>(
   const timeoutMs = options.timeoutMs ?? DEFAULT_CALL_TIMEOUT_MS;
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeoutMs);
+  const startedAtMs = Date.now();
+  log.debug('Calling Cloud Function', { name, url: urlResult.value, timeoutMs });
 
   try {
     const response = await fetchFn(urlResult.value, {
@@ -120,6 +134,15 @@ export async function callCloudFunction<TInput, TOutput>(
         body.error.status ?? response.status,
         body.error.message,
       );
+      log.warn('Cloud Function returned error envelope', {
+        name,
+        url: urlResult.value,
+        httpStatus: response.status,
+        serverStatus: body.error.status ?? null,
+        serverMessage: body.error.message ?? null,
+        mappedCode: mapped.code,
+        durationMs: Date.now() - startedAtMs,
+      });
       return authErr(mapped.code, mapped.message, body.error);
     }
 
@@ -128,14 +151,43 @@ export async function callCloudFunction<TInput, TOutput>(
         response.status,
         `Cloud Function ${name} failed with status ${response.status}.`,
       );
+      log.warn('Cloud Function returned non-OK HTTP status', {
+        name,
+        url: urlResult.value,
+        httpStatus: response.status,
+        mappedCode: mapped.code,
+        durationMs: Date.now() - startedAtMs,
+      });
       return authErr(mapped.code, mapped.message);
     }
 
+    log.debug('Cloud Function succeeded', {
+      name,
+      httpStatus: response.status,
+      durationMs: Date.now() - startedAtMs,
+    });
     return ok(body.result as TOutput);
   } catch (cause) {
+    const diag = diagnoseError(cause);
     if (cause instanceof Error && cause.name === 'AbortError') {
+      log.error('Cloud Function request timed out', cause, {
+        name,
+        url: urlResult.value,
+        timeoutMs,
+        durationMs: Date.now() - startedAtMs,
+        category: diag.category,
+        diagnosis: diag.diagnosis,
+      });
       return authErr('network_error', 'Request timed out. Check your connection and try again.', cause);
     }
+    log.error('Cloud Function network request failed', cause, {
+      name,
+      url: urlResult.value,
+      durationMs: Date.now() - startedAtMs,
+      category: diag.category,
+      rawCode: diag.rawCode,
+      diagnosis: diag.diagnosis,
+    });
     return authErr(
       'network_error',
       'Unable to reach Hearth servers. Check your connection and try again.',
