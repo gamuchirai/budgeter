@@ -1,0 +1,46 @@
+{
+  "project_info": {
+    "project_number": "798625741462",
+    "project_id": "hearth-family-1b1ee",
+    "storage_bucket": "hearth-family-1b1ee.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:798625741462:android:031f9fc451ca125875e0b7",
+        "android_client_info": {
+          "package_name": "com.hearth.family"
+        }
+      },
+      "oauth_client": [
+        {
+          "client_id": "798625741462-ftu10v8bfdst8dmkrkdla2k908t9fvuo.apps.googleusercontent.com",
+          "client_type": 3
+        }
+      ],
+      "api_key": [
+        {
+          "current_key": "AIzaSyAx-BkEd-7-2TxpkB0NQMJJQzi-dwFw55g"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": [
+            {
+              "client_id": "798625741462-ftu10v8bfdst8dmkrkdla2k908t9fvuo.apps.googleusercontent.com",
+              "client_type": 3
+            },
+            {
+              "client_id": "798625741462-u3proaqnsgpjo8am1q4uvhqq2j0gab0h.apps.googleusercontent.com",
+              "client_type": 2,
+              "ios_info": {
+                "bundle_id": "com.hearth.family"
+              }
+            }
+          ]
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}

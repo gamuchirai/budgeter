@@ -528,8 +528,9 @@ service cloud.firestore {
         allow create: if isActiveHouseholdMember(householdId) &&
           isValidBudget(request.resource.data, householdId, budgetId);
         allow update: if isActiveHouseholdMember(householdId) &&
-          resource.data.deletedAtMs == null &&
-          areImmutableFieldsUnchanged(['id', 'householdId', 'categoryId', 'monthKey', 'createdAtMs']) &&
+          (resource.data.deletedAtMs == null || request.resource.data.deletedAtMs == null) &&
+          areImmutableFieldsUnchanged(['id', 'householdId', 'categoryId', 'monthKey']) &&
+          request.resource.data.createdAtMs <= resource.data.createdAtMs &&
           isValidBudget(request.resource.data, householdId, budgetId) &&
           isLwwOrIdempotentUpdate();
       }

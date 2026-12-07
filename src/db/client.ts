@@ -75,7 +75,7 @@ export async function initializeDatabase(
 }
 
 /**
- * Atomically truncates all 10 SQLite tables inside a single transaction.
+ * Atomically truncates all 11 SQLite tables inside a single transaction.
  */
 export function truncateAllTables(targetDb: HearthDatabase = db): Result<void, StorageError> {
   try {
@@ -90,6 +90,7 @@ export function truncateAllTables(targetDb: HearthDatabase = db): Result<void, S
       tx.delete(schema.syncOutbox).run();
       tx.delete(schema.syncState).run();
       tx.delete(schema.authSessionState).run();
+      tx.delete(schema.budgetAlertDismissals).run();
     });
     return ok(undefined);
   } catch (cause) {
@@ -101,7 +102,7 @@ export function truncateAllTables(targetDb: HearthDatabase = db): Result<void, S
 /**
  * Fenced sign-out / account-switch cleanup: detaches active sync listeners and
  * awaits any in-flight sync epoch (via the registered wipe fence), then
- * atomically truncates all 10 SQLite tables.
+ * atomically truncates all 11 SQLite tables.
  */
 export async function wipeLocalData(
   targetDb: HearthDatabase = db,

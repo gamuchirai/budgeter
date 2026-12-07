@@ -7,22 +7,24 @@ import { generateUuid } from '../../lib/uuid';
 import { enqueueOutbox, nextMonotonicTimestamp, toStorageFailure } from '../sync/outbox';
 import { categoryDocSchema } from '../sync/schemas';
 
+const HEX_COLOR_REGEX = /^#[0-9A-Fa-f]{6}$/;
+
 const createCategoryInputSchema = z.object({
   householdId: z.string().min(1),
   name: z.string().trim().min(1).max(40),
   kind: z.enum(['expense', 'income']),
-  icon: z.string().trim().min(1),
-  colorToken: z.string().trim().min(1),
+  icon: z.string().trim().min(1).max(32),
+  colorToken: z.string().trim().regex(HEX_COLOR_REGEX, 'Expected #RRGGBB hex color'),
   isDefault: z.boolean().optional(),
-  sortOrder: z.number().int(),
+  sortOrder: z.number().int().optional(),
 });
 
 const updateCategoryInputSchema = z.object({
   householdId: z.string().min(1),
   categoryId: z.string().min(1),
   name: z.string().trim().min(1).max(40).optional(),
-  icon: z.string().trim().min(1).optional(),
-  colorToken: z.string().trim().min(1).optional(),
+  icon: z.string().trim().min(1).max(32).optional(),
+  colorToken: z.string().trim().regex(HEX_COLOR_REGEX, 'Expected #RRGGBB hex color').optional(),
   sortOrder: z.number().int().optional(),
 });
 
@@ -67,6 +69,35 @@ export function createCategory(
 
   try {
     return dbInstance.transaction((tx) => {
+      const existingActive = tx
+        .select({
+          name: categories.name,
+          sortOrder: categories.sortOrder,
+        })
+        .from(categories)
+        .where(
+          and(
+            eq(categories.householdId, input.householdId),
+            eq(categories.kind, input.kind),
+            isNull(categories.deletedAtMs),
+          ),
+        )
+        .all();
+
+      const normalizedName = input.name.toLowerCase();
+      if (existingActive.some((row) => row.name.trim().toLowerCase() === normalizedName)) {
+        return storageErr(
+          'CONSTRAINT_ERROR',
+          `A ${input.kind} category named "${input.name}" already exists.`,
+        );
+      }
+
+      const maxSortOrder = existingActive.reduce(
+        (max, row) => (row.sortOrder > max ? row.sortOrder : max),
+        -1,
+      );
+      const sortOrder = input.sortOrder ?? (existingActive.length === 0 ? 0 : maxSortOrder + 1);
+
       const nowMs = Date.now();
       const row: CategoryRow = {
         id: generateUuid(),
@@ -76,7 +107,7 @@ export function createCategory(
         icon: input.icon,
         colorToken: input.colorToken,
         isDefault: input.isDefault ?? false,
-        sortOrder: input.sortOrder,
+        sortOrder,
         createdAtMs: nowMs,
         updatedAtMs: nowMs,
         deletedAtMs: null,

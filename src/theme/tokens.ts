@@ -5,6 +5,7 @@ export const tokens = rawTokens;
 
 export const colors = tokens.colors;
 export const avatarPalette = tokens.avatarPalette;
+export const categoryAccents = tokens.categoryAccents;
 export const spacing = tokens.spacing;
 export const radii = tokens.radii;
 export const shadows = tokens.shadows;

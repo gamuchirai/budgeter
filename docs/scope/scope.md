@@ -117,15 +117,15 @@ Spec [0006](../specs/0006-quick-add-activity-ledger/index.md) · code in `src/`
 Add per category spending caps, color coded progress bars (healthy under 80%, amber 80% to 99%, coral at or over 100%), remaining or over budget labels, and budget CRUD.
 **Done when:** users can create, edit, and delete monthly category budgets and see real time progress rollups across all household members.
 - [x] Design it (spec): `/architect monthly budgets & alerts`
-- [ ] Build it: `/develop monthly budgets & alerts`
-  - [ ] `budget_alert_dismissals` table, Drizzle migration, `Badge` tokens, sync `createdAtMs` merge, and `firestore.rules` restore (AC-1, AC-10)
-  - [ ] Shared currency and period helpers, restorable `upsertBudget`, `copyBudgetsFromPreviousMonth`, `createCategory`, and alert dismissal (AC-1 to AC-5, AC-7 to AC-9)
-  - [ ] Store updates, sync `onDataChanged`, snapshot queries, and `useBudgetsDashboard` controller (AC-2 to AC-7)
-  - [ ] Shared `PeriodPickerSheet`, `Budgets` tab screen, alert banner, unbudgeted section, and sequential CRUD modals (AC-2 to AC-10)
-  - [ ] Jest unit tests, Firestore Rules emulator tests, and RNTL component tests (AC-1 to AC-10)
+- [x] Build it: `/develop monthly budgets & alerts`
+  - [x] `budget_alert_dismissals` table, Drizzle migration, `Badge` tokens, sync `createdAtMs` merge, and `firestore.rules` restore (AC-1, AC-10)
+  - [x] Shared currency and period helpers, restorable `upsertBudget`, `copyBudgetsFromPreviousMonth`, `createCategory`, and alert dismissal (AC-1 to AC-5, AC-7 to AC-9)
+  - [x] Store updates, sync `onDataChanged`, snapshot queries, and `useBudgetsDashboard` controller (AC-2 to AC-7)
+  - [x] Shared `PeriodPickerSheet`, `Budgets` tab screen, alert banner, unbudgeted section, and sequential CRUD modals (AC-2 to AC-10)
+  - [x] Jest unit tests, Firestore Rules emulator tests, and RNTL component tests (AC-1 to AC-10)
 - [ ] Verify it: `/check verify monthly budgets & alerts`
 - [ ] Test it: `/test monthly budgets & alerts`
-Spec [0007](../specs/0007-monthly-budgets-alerts/index.md)
+Spec [0007](../specs/0007-monthly-budgets-alerts/index.md) · code in `src/`, `drizzle/`, `functions/`, `firestore.rules`
 
 ## Slice 4: Loans tracker
 

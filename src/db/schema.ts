@@ -205,6 +205,14 @@ export const authSessionState = sqliteTable('auth_session_state', {
   updatedAtMs: integer('updated_at_ms').notNull(),
 });
 
+export const budgetAlertDismissals = sqliteTable('budget_alert_dismissals', {
+  id: text('id').primaryKey(),
+  householdId: text('household_id').notNull(),
+  monthKey: text('month_key').notNull(),
+  dismissedTier: text('dismissed_tier', { enum: ['warning', 'over'] }).notNull(),
+  updatedAtMs: integer('updated_at_ms').notNull(),
+});
+
 export type HouseholdRow = typeof households.$inferSelect;
 export type NewHouseholdRow = typeof households.$inferInsert;
 export type MemberRow = typeof members.$inferSelect;
@@ -225,3 +233,5 @@ export type SyncStateRow = typeof syncState.$inferSelect;
 export type NewSyncStateRow = typeof syncState.$inferInsert;
 export type AuthSessionStateRow = typeof authSessionState.$inferSelect;
 export type NewAuthSessionStateRow = typeof authSessionState.$inferInsert;
+export type BudgetAlertDismissalRow = typeof budgetAlertDismissals.$inferSelect;
+export type NewBudgetAlertDismissalRow = typeof budgetAlertDismissals.$inferInsert;
