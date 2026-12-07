@@ -11,6 +11,8 @@ const mockGetLatestCategory = jest.fn();
 const mockGetTransactionDetail = jest.fn();
 const mockCreateTransaction = jest.fn();
 const mockUpdateTransaction = jest.fn();
+const mockGetLoansDashboardSnapshot = jest.fn();
+const mockLogLoanPayment = jest.fn();
 const mockFlushOutbox = jest.fn(async (_householdId: string) => ok(undefined));
 const mockRefreshCounts = jest.fn();
 
@@ -27,6 +29,12 @@ jest.mock('../../../src/features/transactions/queries', () => ({
 jest.mock('../../../src/features/transactions/repository', () => ({
   createTransaction: (input: unknown) => mockCreateTransaction(input),
   updateTransaction: (input: unknown) => mockUpdateTransaction(input),
+}));
+jest.mock('../../../src/features/loans/queries', () => ({
+  getLoansDashboardSnapshot: (params: unknown) => mockGetLoansDashboardSnapshot(params),
+}));
+jest.mock('../../../src/features/loans/actions', () => ({
+  logLoanPayment: (params: unknown) => mockLogLoanPayment(params),
 }));
 jest.mock('../../../src/features/sync/engine', () => ({
   syncEngine: {
@@ -82,6 +90,55 @@ describe('QuickAddSheet', () => {
     );
     mockListActiveCategories.mockReturnValue(ok([expenseCat]));
     mockGetLatestCategory.mockReturnValue(ok('c1'));
+    mockGetLoansDashboardSnapshot.mockReturnValue(
+      ok({
+        household: usdHousehold,
+        members: [memberAlex],
+        window: {
+          startMs: 0,
+          endMs: 9999999999999,
+          monthKey: '2026-12',
+          startDate: { year: 2026, month: 12, day: 1 },
+          endDateInclusive: { year: 2026, month: 12, day: 31 },
+          label: 'December 2026',
+          rangeLabel: 'Dec 1 to Dec 31',
+        },
+        summary: {
+          totalRemainingCents: 1_200_000,
+          totalOriginalCents: 1_200_000,
+          paidThisMonthCents: 0,
+          summaryProgressRatio: 0,
+        },
+        loans: [
+          {
+            loan: {
+              id: 'loan-1',
+              householdId: 'h1',
+              name: 'Car Loan',
+              lender: 'Chase',
+              icon: '🚗',
+              originalPrincipalCents: 1_200_000,
+              interestRateBps: 500,
+              minimumPaymentCents: 42_000,
+              dueDayOfMonth: 15,
+              reminderDismissedMonth: null,
+              createdAtMs: 1000,
+              updatedAtMs: 1000,
+              deletedAtMs: null,
+            },
+            paidPrincipalCents: 0,
+            remainingPrincipalCents: 1_200_000,
+            paidThisCycleCents: 0,
+            payoffPercent: 0,
+            cycleDueDate: { year: 2026, month: 12, day: 15 },
+            nextCycleDueDate: { year: 2027, month: 1, day: 15 },
+            dueDateMs: 1000,
+            dueStatus: 'due_soon',
+          },
+        ],
+      }),
+    );
+    mockLogLoanPayment.mockReturnValue(ok({ id: 'tx-loan-1' }));
     mockCreateTransaction.mockReturnValue(ok({ id: 'tx-new' }));
     mockUpdateTransaction.mockReturnValue(ok({ id: 'tx-edit' }));
   });
@@ -254,5 +311,59 @@ describe('QuickAddSheet', () => {
       await screen.findByText('No active expense categories or household members are available right now.'),
     ).toBeOnTheScreen();
     expect(screen.getByLabelText('Save Expense')).toBeDisabled();
+  });
+
+  it('prefills minimumPaymentCents in Loan Payment mode and logs Extra Principal payment', async () => {
+    useAppStore.getState().openQuickAddLoan('loan-1');
+    await render(<QuickAddSheet />);
+
+    expect(await screen.findByLabelText('Amount $420')).toBeOnTheScreen();
+    expect(screen.getByText('Car Loan')).toBeOnTheScreen();
+
+    await fireEvent.press(screen.getByText('Extra Principal Payment'));
+    await fireEvent.press(screen.getByText('Save Payment'));
+
+    expect(mockLogLoanPayment).toHaveBeenCalledWith(
+      expect.objectContaining({
+        householdId: 'h1',
+        loanId: 'loan-1',
+        loanName: 'Car Loan',
+        amountCents: 42_000,
+        memberId: 'm1',
+        isExtraPrincipal: true,
+      }),
+    );
+    expect(useAppStore.getState().toastMessage).toBe('Payment logged');
+  });
+
+  it('shows empty loan notice and disables Save Payment when no unpaid loans exist', async () => {
+    mockGetLoansDashboardSnapshot.mockReturnValue(
+      ok({
+        household: usdHousehold,
+        members: [memberAlex],
+        window: {
+          startMs: 0,
+          endMs: 9999999999999,
+          monthKey: '2026-12',
+          startDate: { year: 2026, month: 12, day: 1 },
+          endDateInclusive: { year: 2026, month: 12, day: 31 },
+          label: 'December 2026',
+          rangeLabel: 'Dec 1 to Dec 31',
+        },
+        summary: {
+          totalRemainingCents: 0,
+          totalOriginalCents: 0,
+          paidThisMonthCents: 0,
+          summaryProgressRatio: 0,
+        },
+        loans: [],
+      }),
+    );
+
+    useAppStore.getState().openQuickAdd('loan_banner');
+    await render(<QuickAddSheet />);
+
+    expect(await screen.findByText('Add an active loan in Loans first')).toBeOnTheScreen();
+    expect(screen.getByLabelText('Save Payment')).toBeDisabled();
   });
 });

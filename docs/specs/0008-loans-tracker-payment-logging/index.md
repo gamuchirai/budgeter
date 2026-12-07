@@ -1,7 +1,7 @@
 # 0008. Loans tracker and payment logging
 
 **Date**: 2026-12-06
-**Status**: Proposed
+**Status**: In Progress
 
 ## Summary
 
@@ -133,5 +133,5 @@ Ordered in Tracer Bullet vertical slices (from pure calculations, hardened valid
 ## Follow-up
 
 - [ ] When Spec `0004` (`Authentication & household onboarding`) lands `useAuthStore`, wire `resolveActorMemberId()` in `src/features/loans/actions.ts` directly to `useAuthStore` while keeping the `currentUser === null` offline dev fallback strictly scoped.
-- [ ] Update `design.md` with `badgeDangerBg` (`#FEE2E2`) when implementing Task 1 (shared with Spec `0007`).
+- [x] Update `design.md` with `badgeDangerBg` (`#FEE2E2`) when implementing Task 1 (shared with Spec `0007`).
 - [ ] Check off Spec `0006`'s `Loan Payment` follow up item once Task 2 lands.

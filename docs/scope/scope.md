@@ -133,14 +133,14 @@ Spec [0007](../specs/0007-monthly-budgets-alerts/index.md) · code in `src/`, `d
 Add the `Loans & Debt` screen with remaining principal, payoff percentage, `Due soon` badges, the dismissible `Home` reminder banner, and `Log Payment` prefilling Quick Add in `Loan Payment` mode.
 **Done when:** logging a scheduled or extra principal loan payment reduces remaining principal, updates payoff progress, clears the reminder banner, and records the payment in `Activity`.
 - [x] Design it (spec): `/architect loans tracker & payment logging`
-- [ ] Build it: `/develop loans tracker & payment logging`
-  - [ ] Danger `Badge` token, hardened loan repository bounds, pure payoff/due helpers, and loan snapshot queries (AC-1 to AC-4, AC-8)
-  - [ ] Store `Loan Payment` mode and global `Toast`, loan write actions, and `QuickAddSheet` `Loan Payment` segment (AC-5 to AC-8)
-  - [ ] `Loans & Debt` screen, `useLoansDashboard`, summary and loan cards, `LoanFormModal`, and `LoanDetailSheet` (AC-1 to AC-4, AC-7, AC-8)
-  - [ ] Jest unit tests and RNTL component tests for loan math, queries, sheets, and `QuickAddSheet` loan mode (AC-1 to AC-8)
+- [x] Build it: `/develop loans tracker & payment logging`
+  - [x] Danger `Badge` token, hardened loan repository bounds, pure payoff/due helpers, and loan snapshot queries (AC-1 to AC-4, AC-8)
+  - [x] Store `Loan Payment` mode and global `Toast`, loan write actions, and `QuickAddSheet` `Loan Payment` segment (AC-5 to AC-8)
+  - [x] `Loans & Debt` screen, `useLoansDashboard`, summary and loan cards, `LoanFormModal`, and `LoanDetailSheet` (AC-1 to AC-4, AC-7, AC-8)
+  - [x] Jest unit tests and RNTL component tests for loan math, queries, sheets, and `QuickAddSheet` loan mode (AC-1 to AC-8)
 - [ ] Verify it: `/check verify loans tracker & payment logging`
 - [ ] Test it: `/test loans tracker & payment logging`
-Spec [0008](../specs/0008-loans-tracker-payment-logging/index.md)
+Spec [0008](../specs/0008-loans-tracker-payment-logging/index.md) · code in `src/`, `design.md`
 
 ## Slice 5: Receipt OCR & parser proxy
 

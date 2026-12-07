@@ -7,16 +7,30 @@ import { generateUuid } from '../../lib/uuid';
 import { enqueueOutbox, nextMonotonicTimestamp, toStorageFailure } from '../sync/outbox';
 import { loanDocSchema } from '../sync/schemas';
 
+const MAX_LOAN_CENTS = 9_999_999_999;
+const MAX_APR_BPS = 10_000;
+
 const monthKeySchema = z.string().regex(/^\d{4}-(0[1-9]|1[0-2])$/, 'Expected YYYY-MM');
+
+const normalizedLenderSchema = z.preprocess(
+  (value) => {
+    if (typeof value !== 'string') {
+      return value;
+    }
+    const trimmed = value.trim();
+    return trimmed.length === 0 ? null : trimmed;
+  },
+  z.string().min(1).max(120, 'Lender must be 120 characters or fewer').nullable().optional(),
+);
 
 const createLoanInputSchema = z.object({
   householdId: z.string().min(1),
   name: z.string().trim().min(1).max(60),
-  lender: z.string().trim().min(1).nullable().optional(),
+  lender: normalizedLenderSchema,
   icon: z.string().trim().min(1).optional(),
-  originalPrincipalCents: z.number().int().positive(),
-  interestRateBps: z.number().int().nonnegative().nullable().optional(),
-  minimumPaymentCents: z.number().int().positive().nullable().optional(),
+  originalPrincipalCents: z.number().int().min(1).max(MAX_LOAN_CENTS),
+  interestRateBps: z.number().int().min(0).max(MAX_APR_BPS).nullable().optional(),
+  minimumPaymentCents: z.number().int().min(1).max(MAX_LOAN_CENTS).nullable().optional(),
   dueDayOfMonth: z.number().int().min(1).max(31),
 });
 
@@ -24,11 +38,11 @@ const updateLoanInputSchema = z.object({
   householdId: z.string().min(1),
   loanId: z.string().min(1),
   name: z.string().trim().min(1).max(60).optional(),
-  lender: z.string().trim().min(1).nullable().optional(),
+  lender: normalizedLenderSchema,
   icon: z.string().trim().min(1).optional(),
-  originalPrincipalCents: z.number().int().positive().optional(),
-  interestRateBps: z.number().int().nonnegative().nullable().optional(),
-  minimumPaymentCents: z.number().int().positive().nullable().optional(),
+  originalPrincipalCents: z.number().int().min(1).max(MAX_LOAN_CENTS).optional(),
+  interestRateBps: z.number().int().min(0).max(MAX_APR_BPS).nullable().optional(),
+  minimumPaymentCents: z.number().int().min(1).max(MAX_LOAN_CENTS).nullable().optional(),
   dueDayOfMonth: z.number().int().min(1).max(31).optional(),
   reminderDismissedMonth: monthKeySchema.nullable().optional(),
 });
