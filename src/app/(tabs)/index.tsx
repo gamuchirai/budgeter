@@ -1,0 +1,238 @@
+import { useRouter, type Href } from 'expo-router';
+import { useState } from 'react';
+import { RefreshControl, View } from 'react-native';
+
+import {
+  AppText,
+  Button,
+  Card,
+  Icon,
+  PeriodPickerSheet,
+  Screen,
+  Toast,
+} from '@/components/ui';
+import { dismissLoanReminder } from '@/features/home/actions';
+import { HomeHeader } from '@/features/home/components/HomeHeader';
+import { LoanReminderBanner } from '@/features/home/components/LoanReminderBanner';
+import { RecentTransactionsCard } from '@/features/home/components/RecentTransactionsCard';
+import { SafeToSpendCard } from '@/features/home/components/SafeToSpendCard';
+import { SummaryPills } from '@/features/home/components/SummaryPills';
+import { useHomeDashboard } from '@/features/home/use-home-dashboard';
+import { useAppStore } from '@/store/app-store';
+import { colors, radii, spacing } from '@/theme/tokens';
+
+function HomeLoadingSkeleton() {
+  return (
+    <Screen edges={['top']} contentContainerStyle={{ paddingBottom: 120, gap: spacing.lg }}>
+      <View
+        testID="home-loading-skeleton"
+        style={{ gap: spacing.lg, paddingTop: spacing.sm }}
+      >
+        <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
+          <View
+            style={{
+              width: 140,
+              height: 44,
+              borderRadius: radii.full,
+              backgroundColor: colors.surfaceSubtle,
+            }}
+          />
+          <View
+            style={{
+              width: 72,
+              height: 36,
+              borderRadius: radii.full,
+              backgroundColor: colors.surfaceSubtle,
+            }}
+          />
+        </View>
+        <View
+          style={{
+            height: 164,
+            borderRadius: radii.hero,
+            backgroundColor: colors.surfaceSubtle,
+          }}
+        />
+        <View style={{ flexDirection: 'row', gap: spacing.md }}>
+          <View
+            style={{
+              flex: 1,
+              height: 80,
+              borderRadius: radii.card,
+              backgroundColor: colors.surfaceSubtle,
+            }}
+          />
+          <View
+            style={{
+              flex: 1,
+              height: 80,
+              borderRadius: radii.card,
+              backgroundColor: colors.surfaceSubtle,
+            }}
+          />
+        </View>
+        <View
+          style={{
+            height: 200,
+            borderRadius: radii.card,
+            backgroundColor: colors.surfaceSubtle,
+          }}
+        />
+      </View>
+    </Screen>
+  );
+}
+
+export default function HomeDashboardScreen() {
+  const router = useRouter();
+  const { loadState, snapshot, error, refreshing, refresh, retry } = useHomeDashboard();
+
+  const selectedPeriodOffset = useAppStore((s) => s.selectedPeriodOffset);
+  const setSelectedPeriodOffset = useAppStore((s) => s.setSelectedPeriodOffset);
+  const openQuickAdd = useAppStore((s) => s.openQuickAdd);
+  const openTransactionDetail = useAppStore((s) => s.openTransactionDetail);
+
+  const [isPeriodPickerVisible, setPeriodPickerVisible] = useState(false);
+  const [toastMessage, setToastMessage] = useState<string | null>(null);
+
+  if (loadState === 'loading') {
+    return <HomeLoadingSkeleton />;
+  }
+
+  if (loadState === 'validation_error') {
+    return (
+      <Screen edges={['top']} contentContainerStyle={{ flex: 1, justifyContent: 'center' }}>
+        <Card testID="home-validation-error" style={{ alignItems: 'center', gap: spacing.md }}>
+          <Icon name="alertCircle" size={32} color={colors.coral} />
+          <AppText variant="title" style={{ textAlign: 'center' }}>
+            Invalid household settings
+          </AppText>
+          <AppText variant="body" tone="secondary" style={{ textAlign: 'center' }}>
+            {error?.message ??
+              'Your household budget reset day setting is invalid. Update it in Household Settings or sync a valid configuration.'}
+          </AppText>
+        </Card>
+      </Screen>
+    );
+  }
+
+  if (loadState === 'error') {
+    return (
+      <Screen edges={['top']} contentContainerStyle={{ flex: 1, justifyContent: 'center' }}>
+        <Card testID="home-sqlite-error" style={{ alignItems: 'center', gap: spacing.md }}>
+          <Icon name="databaseZap" size={32} color={colors.coral} />
+          <AppText variant="title" style={{ textAlign: 'center' }}>
+            Could not load dashboard
+          </AppText>
+          <AppText variant="body" tone="secondary" style={{ textAlign: 'center' }}>
+            {error?.message ?? 'An unexpected local storage error occurred.'}
+          </AppText>
+          <Button label="Retry" variant="primary" onPress={retry} />
+        </Card>
+      </Screen>
+    );
+  }
+
+  if (!snapshot) {
+    return (
+      <Screen edges={['top']} contentContainerStyle={{ flex: 1, justifyContent: 'center' }}>
+        <Card testID="home-empty-household" style={{ alignItems: 'center', gap: spacing.md }}>
+          <Icon name="users" size={32} color={colors.brand} />
+          <AppText variant="title" style={{ textAlign: 'center' }}>
+            No household set up yet
+          </AppText>
+          <AppText variant="body" tone="secondary" style={{ textAlign: 'center' }}>
+            Create or join a household to start tracking shared budgets and expenses.
+          </AppText>
+          <Button
+            label="Set up household"
+            variant="primary"
+            onPress={() => router.replace('/(onboarding)')}
+          />
+        </Card>
+      </Screen>
+    );
+  }
+
+  const handleDismissReminder = () => {
+    if (!snapshot.loanReminder) return;
+    const result = dismissLoanReminder({
+      householdId: snapshot.household.id,
+      loanId: snapshot.loanReminder.loanId,
+      monthKey: snapshot.selectedPeriod.monthKey,
+    });
+    if (!result.ok) {
+      setToastMessage(result.error.message);
+    }
+  };
+
+  return (
+    <>
+      <Screen
+        scroll
+        edges={['top']}
+        contentContainerStyle={{ paddingBottom: 120, gap: spacing.lg }}
+        scrollProps={{
+          refreshControl: (
+            <RefreshControl
+              refreshing={refreshing}
+              onRefresh={refresh}
+              tintColor={colors.brand}
+            />
+          ),
+        }}
+      >
+        <HomeHeader
+          household={snapshot.household}
+          members={snapshot.members}
+          selectedPeriod={snapshot.selectedPeriod}
+          onPressPeriodPicker={() => setPeriodPickerVisible(true)}
+          onPressFamilyHub={() => router.push('/family-hub' as Href)}
+        />
+
+        <SafeToSpendCard
+          currencyCode={snapshot.household.baseCurrency}
+          heroBasis={snapshot.heroBasis}
+          budgetTargetCents={snapshot.budgetTargetCents}
+          totalOutflowCents={snapshot.totalOutflowCents}
+          safeToSpendCents={snapshot.safeToSpendCents}
+          isOver={snapshot.isOver}
+          progressRatio={snapshot.progressRatio}
+        />
+
+        <SummaryPills
+          currencyCode={snapshot.household.baseCurrency}
+          periodIncomeCents={snapshot.periodIncomeCents}
+          totalOutflowCents={snapshot.totalOutflowCents}
+        />
+
+        {snapshot.loanReminder ? (
+          <LoanReminderBanner
+            reminder={snapshot.loanReminder}
+            currencyCode={snapshot.household.baseCurrency}
+            onDismiss={handleDismissReminder}
+            onPay={() => openQuickAdd('loan_banner')}
+          />
+        ) : null}
+
+        <RecentTransactionsCard
+          transactions={snapshot.recentTransactions}
+          currencyCode={snapshot.household.baseCurrency}
+          onPressSeeAll={() => router.navigate('/activity' as Href)}
+          onPressTransaction={(tx) => openTransactionDetail(tx.id)}
+        />
+      </Screen>
+
+      <PeriodPickerSheet
+        visible={isPeriodPickerVisible}
+        periods={snapshot.periods}
+        selectedOffset={selectedPeriodOffset}
+        budgetResetDay={snapshot.household.budgetResetDay}
+        onSelect={setSelectedPeriodOffset}
+        onClose={() => setPeriodPickerVisible(false)}
+      />
+
+      <Toast message={toastMessage} onDismiss={() => setToastMessage(null)} />
+    </>
+  );
+}

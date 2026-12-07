@@ -1,0 +1,11 @@
+{
+  "applinks": {
+    "apps": [],
+    "details": [
+      {
+        "appID": "REPLACE_TEAM_ID.com.hearth.family",
+        "paths": ["/auth/link*", "/join/*"]
+      }
+    ]
+  }
+}

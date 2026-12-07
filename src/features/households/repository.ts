@@ -16,7 +16,7 @@ const updateHouseholdInputSchema = z.object({
     .transform((v) => v.toUpperCase())
     .pipe(z.string().regex(/^[A-Z]{3}$/))
     .optional(),
-  budgetResetDay: z.number().int().min(1).max(28).optional(),
+  budgetResetDay: z.number().int().min(1).max(31).optional(),
 });
 
 export type UpdateHouseholdInput = z.input<typeof updateHouseholdInputSchema>;

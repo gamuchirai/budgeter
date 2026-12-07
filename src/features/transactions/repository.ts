@@ -293,6 +293,23 @@ export function updateTransaction(
         return storageErr('NOT_FOUND', 'Transaction not found.');
       }
 
+      if (input.memberId !== undefined) {
+        const targetMember = tx
+          .select()
+          .from(members)
+          .where(
+            and(
+              eq(members.id, input.memberId),
+              eq(members.householdId, input.householdId),
+              isNull(members.deletedAtMs),
+            ),
+          )
+          .get();
+        if (!targetMember) {
+          return storageErr('NOT_FOUND', 'Active member not found.');
+        }
+      }
+
       const nextType = input.type ?? existing.type;
       const nextCategoryId =
         input.categoryId !== undefined ? input.categoryId : existing.categoryId;

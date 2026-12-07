@@ -39,6 +39,7 @@ Stored in `docs/specs/`. Format: `docs/specs/NNNN-title.md`.
 - Keep `strict: true` (no `any`); organize mobile code by feature in `src/features/` with thin routes in `src/app/` and named exports outside routes.
 - Store money in integer minor units (`*_cents`), follow consistent naming, add brief doc comments on shared APIs, and use conventional commits (`feat:`, `fix:`, `chore:`).
 - Tooling targets: keep ESLint + add Prettier across root and `functions/`, add Husky + `lint-staged` commit hooks (lint, format, typecheck), gate features with Jest + RNTL tests, and add a GitHub Actions CI check on push.
+- Design system: build all UI to `design.md` (art direction and the maximalist product bar); token values live in CSS.
 
 ## Agent skills
 
@@ -53,5 +54,8 @@ MCP servers: `chrome-devtools-mcp` (connected), `Expo MCP Server` (recommended),
 ## Context files
 
 <!-- Nested AGENTS.md files are listed here as they are created -->
+- [src/components/AGENTS.md](src/components/AGENTS.md): Shared UI primitives, GlassBar navigation chrome, and modal sheets
+- [src/features/auth/AGENTS.md](src/features/auth/AGENTS.md): Passwordless auth, session persistence, and household onboarding state machine
+- [src/features/home/AGENTS.md](src/features/home/AGENTS.md): Home dashboard snapshot queries, loan reminders, and period summary cards
 
 _Drafted by /audit from the repo, worth a quick human pass. Edit freely: once a line stops matching this draft, later runs treat it as curated and will flag rather than overwrite it._

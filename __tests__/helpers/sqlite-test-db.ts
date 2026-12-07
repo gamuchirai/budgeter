@@ -42,15 +42,18 @@ export function createTestSqliteDb(): {
   raw.exec('PRAGMA journal_mode = WAL;');
   raw.exec('PRAGMA foreign_keys = OFF;');
 
-  const migrationPath = path.resolve(
-    __dirname,
-    '../../drizzle/0000_yummy_jubilee.sql',
-  );
-  const migrationSql = fs.readFileSync(migrationPath, 'utf8');
-  for (const statement of migrationSql.split('--> statement-breakpoint')) {
-    const trimmed = statement.trim();
-    if (trimmed.length > 0) {
-      raw.exec(trimmed);
+  const journalPath = path.resolve(__dirname, '../../drizzle/meta/_journal.json');
+  const journal = JSON.parse(fs.readFileSync(journalPath, 'utf8')) as {
+    entries: { tag: string }[];
+  };
+  for (const entry of journal.entries) {
+    const migrationPath = path.resolve(__dirname, `../../drizzle/${entry.tag}.sql`);
+    const migrationSql = fs.readFileSync(migrationPath, 'utf8');
+    for (const statement of migrationSql.split('--> statement-breakpoint')) {
+      const trimmed = statement.trim();
+      if (trimmed.length > 0) {
+        raw.exec(trimmed);
+      }
     }
   }
 

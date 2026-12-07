@@ -1,0 +1,70 @@
+import type { ReactNode } from 'react';
+import {
+  ScrollView,
+  View,
+  type ScrollViewProps,
+  type StyleProp,
+  type ViewStyle,
+} from 'react-native';
+import { SafeAreaView, type Edge } from 'react-native-safe-area-context';
+
+import { cn } from '@/theme/cn';
+import { colors, spacing } from '@/theme/tokens';
+
+export interface ScreenProps {
+  readonly scroll?: boolean;
+  readonly edges?: readonly Edge[];
+  readonly className?: string;
+  readonly contentClassName?: string;
+  readonly style?: StyleProp<ViewStyle>;
+  readonly contentContainerStyle?: StyleProp<ViewStyle>;
+  readonly scrollProps?: Omit<ScrollViewProps, 'style' | 'contentContainerStyle' | 'children'>;
+  readonly children: ReactNode;
+}
+
+/** Root safe area canvas with standard Hearth background and horizontal gutter. */
+export function Screen({
+  scroll = false,
+  edges = ['top', 'bottom'],
+  className,
+  contentClassName,
+  style,
+  contentContainerStyle,
+  scrollProps,
+  children,
+}: ScreenProps) {
+  return (
+    <SafeAreaView
+      edges={edges}
+      className={cn('flex-1', className)}
+      style={[{ backgroundColor: colors.bgCanvas }, style]}
+    >
+      {scroll ? (
+        <ScrollView
+          {...scrollProps}
+          className={cn('flex-1', contentClassName)}
+          contentContainerStyle={[
+            {
+              paddingHorizontal: spacing.gutter,
+              paddingBottom: spacing['2xl'],
+            },
+            contentContainerStyle,
+          ]}
+          showsVerticalScrollIndicator={false}
+        >
+          {children}
+        </ScrollView>
+      ) : (
+        <View
+          className={cn('flex-1', contentClassName)}
+          style={[
+            { paddingHorizontal: spacing.gutter },
+            contentContainerStyle,
+          ]}
+        >
+          {children}
+        </View>
+      )}
+    </SafeAreaView>
+  );
+}

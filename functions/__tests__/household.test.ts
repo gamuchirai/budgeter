@@ -316,4 +316,88 @@ describe('household Cloud Functions handlers', () => {
       }),
     ).rejects.toMatchObject({ code: 'not-found' });
   });
+
+  it('throttles joinHouseholdByCode after 5 not-found lookups and clears on valid join', async () => {
+    const { db, store } = createInMemoryFirestore();
+    const created = await handleCreateHousehold(db, 'uid-owner', {
+      name: 'Hearth Family',
+      baseCurrency: 'USD',
+      budgetResetDay: 1,
+      displayName: 'Alex',
+      avatarColor: '#3B28CC',
+    });
+
+    // invalid-argument must not increment joinRateLimits.
+    await expect(
+      handleJoinHouseholdByCode(db, 'uid-brute', {
+        inviteCode: 'BAD',
+        displayName: 'Sam',
+        avatarColor: '#10B981',
+      }),
+    ).rejects.toMatchObject({ code: 'invalid-argument' });
+    expect(store.has('joinRateLimits/uid-brute')).toBe(false);
+
+    // Attempts 1..4 return not-found without setting blockedUntilMs.
+    for (let i = 1; i <= 4; i += 1) {
+      await expect(
+        handleJoinHouseholdByCode(db, 'uid-brute', {
+          inviteCode: 'ZZZZZZ',
+          displayName: 'Sam',
+          avatarColor: '#10B981',
+        }),
+      ).rejects.toMatchObject({ code: 'not-found' });
+      expect(store.get('joinRateLimits/uid-brute')?.data).toMatchObject({
+        failedAttempts: i,
+        blockedUntilMs: null,
+      });
+    }
+
+    // Attempt 5 returns not-found AND sets blockedUntilMs.
+    await expect(
+      handleJoinHouseholdByCode(db, 'uid-brute', {
+        inviteCode: 'ZZZZZZ',
+        displayName: 'Sam',
+        avatarColor: '#10B981',
+      }),
+    ).rejects.toMatchObject({ code: 'not-found' });
+    const blockedDoc = store.get('joinRateLimits/uid-brute')?.data;
+    expect(blockedDoc?.failedAttempts).toBe(5);
+    expect(typeof blockedDoc?.blockedUntilMs).toBe('number');
+
+    // Attempt 6 is blocked immediately with resource-exhausted.
+    await expect(
+      handleJoinHouseholdByCode(db, 'uid-brute', {
+        inviteCode: created.inviteCode,
+        displayName: 'Sam',
+        avatarColor: '#10B981',
+      }),
+    ).rejects.toMatchObject({ code: 'resource-exhausted' });
+
+    // Once the 15-minute window expires, a valid join succeeds and deletes joinRateLimits/{uid}.
+    store.set('joinRateLimits/uid-brute', {
+      data: {
+        failedAttempts: 5,
+        windowStartedAtMs: Date.now() - 900_001,
+        blockedUntilMs: Date.now() - 1,
+        updatedAtMs: Date.now() - 1,
+      },
+    });
+    const joined = await handleJoinHouseholdByCode(db, 'uid-brute', {
+      inviteCode: created.inviteCode,
+      displayName: 'Sam',
+      avatarColor: '#10B981',
+    });
+    expect(joined.householdId).toBe(created.householdId);
+    expect(store.has('joinRateLimits/uid-brute')).toBe(false);
+  });
+
+  it('denies client read and write access to joinRateLimits in firestore.rules', () => {
+    const fs = require('node:fs') as typeof import('node:fs');
+    const path = require('node:path') as typeof import('node:path');
+    const rules = fs.readFileSync(
+      path.resolve(__dirname, '../../firestore.rules'),
+      'utf8',
+    );
+    expect(rules).toMatch(/match\s+\/joinRateLimits\/\{userId\}\s*\{\s*allow\s+read,\s*write:\s*if\s+false;\s*\}/);
+  });
 });
