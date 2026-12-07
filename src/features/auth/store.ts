@@ -10,7 +10,7 @@ import {
   type CreateHouseholdRequest,
   type JoinHouseholdByCodeRequest,
 } from '../../lib/functions-client';
-import { ok, type Result, type StorageError } from '../../lib/result';
+import { err, ok, type Result, type StorageError } from '../../lib/result';
 import { getHousehold } from '../households/repository';
 import { getActiveMemberByUserId } from '../members/repository';
 import { syncEngine } from '../sync/engine';
@@ -291,14 +291,22 @@ export const useAuthStore = create<AuthState>((set, get) => {
 
     async completeMagicLink(url: string, email?: string): Promise<Result<void, AuthError>> {
       set({ isBusy: true, error: null });
-      const res = await completeEmailMagicLink(url, email);
-      if (!res.ok) {
-        set({ isBusy: false, error: res.error });
-        return res;
+      try {
+        const res = await completeEmailMagicLink(url, email);
+        if (!res.ok) {
+          set({ isBusy: false, error: res.error });
+          return res;
+        }
+        await resolveAuthenticatedUser(res.value, { allowOfflineFastPath: false });
+        set({ isBusy: false });
+        return ok(undefined);
+      } catch (cause) {
+        const message =
+          cause instanceof Error ? cause.message : 'Unable to complete sign-in. Please try again.';
+        const authError: AuthError = { code: 'unknown', message, cause };
+        set({ isBusy: false, error: authError });
+        return err(authError);
       }
-      await resolveAuthenticatedUser(res.value, { allowOfflineFastPath: false });
-      set({ isBusy: false });
-      return ok(undefined);
     },
 
     async createHousehold(input: CreateHouseholdRequest): Promise<Result<void, AuthError>> {

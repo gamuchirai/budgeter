@@ -1,36 +1,181 @@
 import * as Linking from 'expo-linking';
-import { useRouter, type Href } from 'expo-router';
+import { useLocalSearchParams, useRouter, type Href } from 'expo-router';
 import { useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, View } from 'react-native';
 
 import { AppText, Button, Card, Icon, Screen, TextInputField } from '@/components/ui';
+import { getAuthLinkOrigin } from '@/features/auth/auth-service';
 import { useAuthStore } from '@/features/auth/store';
 import { colors, spacing } from '@/theme/tokens';
+
+const MISSING_LINK_MESSAGE =
+  "We couldn't find your sign-in link details. Please open the link from your email again.";
+
+function unwrapIncomingUrl(rawUrl: string | null | undefined): string | null {
+  if (!rawUrl) {
+    return null;
+  }
+  const unwrapped =
+    typeof Linking.unwrapDevLaunchURL === 'function'
+      ? Linking.unwrapDevLaunchURL(rawUrl)
+      : rawUrl;
+  const trimmed = unwrapped.trim();
+  return trimmed ? trimmed : null;
+}
+
+function extractOobCode(url: string): string | null {
+  try {
+    const parsed = new URL(url);
+    const directCode = parsed.searchParams.get('oobCode')?.trim();
+    if (directCode) {
+      return directCode;
+    }
+    const nestedLink = parsed.searchParams.get('link')?.trim();
+    if (nestedLink) {
+      return extractOobCode(nestedLink);
+    }
+  } catch {
+    // Fall back to query-string scan for custom schemes that fail URL parsing.
+  }
+  const match = url.match(/[?&]oobCode=([^&#]+)/);
+  if (match?.[1]) {
+    try {
+      const decoded = decodeURIComponent(match[1]).trim();
+      return decoded || null;
+    } catch {
+      return match[1].trim() || null;
+    }
+  }
+  return null;
+}
+
+function isDevClientBaseUrl(url: string): boolean {
+  return /^https?:\/\/[^/]+(?::\d+)?\/?$/.test(url) || /^exp\+[^:]+:\/\/expo-development-client/i.test(url);
+}
+
+function buildMagicLinkUrlFromParams(
+  params: Record<string, string | string[] | undefined>,
+): string | null {
+  const oobCode = typeof params.oobCode === 'string' ? params.oobCode.trim() : '';
+  if (!oobCode) {
+    return null;
+  }
+
+  const search = new URLSearchParams();
+  for (const [key, value] of Object.entries(params)) {
+    if (typeof value === 'string') {
+      search.set(key, value);
+    } else if (Array.isArray(value)) {
+      for (const item of value) {
+        search.append(key, item);
+      }
+    }
+  }
+  return `${getAuthLinkOrigin()}/auth/link?${search.toString()}`;
+}
+
+function resolveMagicLinkUrl(
+  rawLinkingUrl: string | null | undefined,
+  params: Record<string, string | string[] | undefined>,
+): string | null {
+  const unwrapped = unwrapIncomingUrl(rawLinkingUrl);
+  const paramUrl = buildMagicLinkUrlFromParams(params);
+  const paramOobCode = typeof params.oobCode === 'string' ? params.oobCode.trim() : '';
+
+  if (unwrapped) {
+    const linkingOobCode = extractOobCode(unwrapped);
+    if (linkingOobCode && (!paramOobCode || linkingOobCode === paramOobCode)) {
+      // Prefer HTTPS URLs (including reconstructed HTTPS origin when redirected from custom scheme).
+      if (/^https?:\/\//i.test(unwrapped) || !paramUrl) {
+        return unwrapped;
+      }
+      return paramUrl;
+    }
+    if (paramUrl) {
+      return paramUrl;
+    }
+    if (!isDevClientBaseUrl(unwrapped)) {
+      return unwrapped;
+    }
+  }
+
+  return paramUrl;
+}
 
 export default function MagicLinkScreen() {
   const router = useRouter();
   const urlFromHook = Linking.useURL();
+  const params = useLocalSearchParams<Record<string, string | string[]>>();
   const status = useAuthStore((s) => s.status);
   const completeMagicLink = useAuthStore((s) => s.completeMagicLink);
   const isBusy = useAuthStore((s) => s.isBusy);
 
-  const [initialUrl, setInitialUrl] = useState<string | null>(null);
-  const [needsEmail, setNeedsEmail] = useState(false);
+  const [initialUrl, setInitialUrl] = useState<string | null>(() =>
+    typeof Linking.getLinkingURL === 'function' ? Linking.getLinkingURL() : null,
+  );
+  const [initialUrlChecked, setInitialUrlChecked] = useState(() =>
+    Boolean(urlFromHook) ||
+    (typeof Linking.getLinkingURL === 'function' && Boolean(Linking.getLinkingURL())),
+  );
+  const [verification, setVerification] = useState<{
+    url: string;
+    needsEmail: boolean;
+    errorMessage: string | null;
+    completed: boolean;
+  } | null>(null);
   const [email, setEmail] = useState('');
-  const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const attemptedUrlRef = useRef<string | null>(null);
 
-  const resolvedUrl = urlFromHook ?? initialUrl;
+  const resolvedUrl = resolveMagicLinkUrl(urlFromHook ?? initialUrl, params);
+  const hasCheckedInitialUrl = initialUrlChecked || Boolean(urlFromHook);
+  const activeVerification =
+    resolvedUrl && verification?.url === resolvedUrl ? verification : null;
+  const needsEmail = activeVerification?.needsEmail ?? false;
+  const completed = activeVerification?.completed ?? false;
+  const errorMessage =
+    activeVerification?.errorMessage ??
+    (status !== 'initializing' && !resolvedUrl && hasCheckedInitialUrl
+      ? MISSING_LINK_MESSAGE
+      : null);
+
+  useEffect(() => {
+    if (!completed) {
+      return;
+    }
+    if (status === 'ready') {
+      router.replace('/' as Href);
+      return;
+    }
+    if (
+      status === 'needs_onboarding' ||
+      status === 'invite_created' ||
+      status === 'bootstrapping' ||
+      status === 'bootstrap_error'
+    ) {
+      router.replace('/(onboarding)' as Href);
+    }
+  }, [completed, status, router]);
 
   useEffect(() => {
     if (urlFromHook) {
       return;
     }
-    void Linking.getInitialURL().then((initial) => {
-      if (initial) {
-        setInitialUrl(initial);
-      }
-    });
+    let active = true;
+    void Promise.resolve(Linking.getInitialURL())
+      .then((initial) => {
+        if (active && initial) {
+          setInitialUrl(initial);
+        }
+      })
+      .catch(() => undefined)
+      .finally(() => {
+        if (active) {
+          setInitialUrlChecked(true);
+        }
+      });
+    return () => {
+      active = false;
+    };
   }, [urlFromHook]);
 
   useEffect(() => {
@@ -42,28 +187,97 @@ export default function MagicLinkScreen() {
     }
     attemptedUrlRef.current = resolvedUrl;
 
-    void completeMagicLink(resolvedUrl).then((res) => {
-      if (res.ok) {
-        return;
-      }
-      if (res.error.code === 'missing_email') {
-        setNeedsEmail(true);
-        setErrorMessage(null);
-        return;
-      }
-      setErrorMessage(res.error.message);
-    });
+    void completeMagicLink(resolvedUrl)
+      .then((res) => {
+        if (attemptedUrlRef.current !== resolvedUrl) {
+          return;
+        }
+        if (res.ok) {
+          setVerification({
+            url: resolvedUrl,
+            needsEmail: false,
+            errorMessage: null,
+            completed: true,
+          });
+          return;
+        }
+        if (res.error.code === 'missing_email') {
+          setVerification({
+            url: resolvedUrl,
+            needsEmail: true,
+            errorMessage: null,
+            completed: false,
+          });
+          return;
+        }
+        setVerification({
+          url: resolvedUrl,
+          needsEmail: false,
+          errorMessage: res.error.message,
+          completed: false,
+        });
+      })
+      .catch((cause) => {
+        if (attemptedUrlRef.current !== resolvedUrl) {
+          return;
+        }
+        const message =
+          cause instanceof Error
+            ? cause.message
+            : 'Unable to verify your sign-in link. Please try again.';
+        setVerification({
+          url: resolvedUrl,
+          needsEmail: false,
+          errorMessage: message,
+          completed: false,
+        });
+      });
   }, [status, resolvedUrl, completeMagicLink]);
 
   async function handleConfirmEmail() {
     if (!resolvedUrl) {
-      setErrorMessage('Missing sign-in link URL. Please open the link from your email again.');
+      setVerification({
+        url: '',
+        needsEmail: false,
+        errorMessage: 'Missing sign-in link URL. Please open the link from your email again.',
+        completed: false,
+      });
       return;
     }
-    setErrorMessage(null);
-    const res = await completeMagicLink(resolvedUrl, email);
-    if (!res.ok) {
-      setErrorMessage(res.error.message);
+    setVerification({
+      url: resolvedUrl,
+      needsEmail: true,
+      errorMessage: null,
+      completed: false,
+    });
+    try {
+      const res = await completeMagicLink(resolvedUrl, email);
+      if (!res.ok) {
+        setVerification({
+          url: resolvedUrl,
+          needsEmail: true,
+          errorMessage: res.error.message,
+          completed: false,
+        });
+        return;
+      }
+      setVerification({
+        url: resolvedUrl,
+        needsEmail: true,
+        errorMessage: null,
+        completed: true,
+      });
+    } catch (cause) {
+      const message =
+        cause instanceof Error
+          ? cause.message
+          : 'Unable to verify your sign-in link. Please try again.';
+      setVerification({
+        url: resolvedUrl,
+        needsEmail: true,
+        errorMessage: message,
+        completed: false,
+      });
     }
   }
 

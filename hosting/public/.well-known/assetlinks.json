@@ -4,7 +4,9 @@
     "target": {
       "namespace": "android_app",
       "package_name": "com.hearth.family",
-      "sha256_cert_fingerprints": ["REPLACE_SHA256_FINGERPRINT"]
+      "sha256_cert_fingerprints": [
+        "BD:39:93:50:90:20:A1:11:A4:91:29:18:B1:02:34:5C:0D:79:0B:FD:03:F7:26:FE:59:42:0F:45:C3:1B:5F:7B"
+      ]
     }
   }
 ]
