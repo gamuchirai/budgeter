@@ -58,6 +58,7 @@ Live token literals live in `src/theme/tokens.json` and are reexported with `as 
 | `chipBadgeBg` | `#FFFFFF33` | Selected chip inline badge pill background |
 | `badgeWarnBg` | `#FEF3C7` | `Due soon` badge background |
 | `badgeWarnText` | `#92400E` | `Due soon` badge text |
+| `badgeDangerBg` | `#FEE2E2` | `Overdue` / danger badge background |
 | `glassSurface` | `#FFFFFFE6` | Android translucent bottom bar background |
 | `glassIosTint` | `rgba(255, 255, 255, 0.45)` | iOS `BlurView` tint overlay |
 | `surfaceDarkTranslucent` | `#FFFFFF26` | Circular translucent dark overlay icon button fill |

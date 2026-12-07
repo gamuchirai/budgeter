@@ -1,7 +1,7 @@
 import { create } from 'zustand';
 
 export type QuickAddStubContext = 'default' | 'loan_banner';
-export type QuickAddMode = 'expense' | 'income';
+export type QuickAddMode = 'expense' | 'income' | 'loan_payment';
 
 const MIN_PERIOD_OFFSET = -12;
 const MAX_PERIOD_OFFSET = 0;
@@ -16,14 +16,17 @@ interface AppUiState {
   isQuickAddOpen: boolean;
   quickAddStubContext: QuickAddStubContext;
   quickAddMode: QuickAddMode;
+  quickAddLoanId: string | null;
   quickAddEditingTransactionId: string | null;
   activeDetailTransactionId: string | null;
   toastMessage: string | null;
+  toastRevision: number;
   selectedPeriodOffset: number;
   dataRevision: number;
   setQuickAddOpen: (open: boolean) => void;
   openQuickAdd: (context?: QuickAddStubContext) => void;
   openQuickAddCreate: (mode?: QuickAddMode) => void;
+  openQuickAddLoan: (loanId?: string | null) => void;
   openQuickAddEdit: (transactionId: string) => void;
   closeQuickAdd: () => void;
   openTransactionDetail: (transactionId: string) => void;
@@ -39,22 +42,26 @@ export const useAppStore = create<AppUiState>((set) => ({
   isQuickAddOpen: false,
   quickAddStubContext: 'default',
   quickAddMode: 'expense',
+  quickAddLoanId: null,
   quickAddEditingTransactionId: null,
   activeDetailTransactionId: null,
   toastMessage: null,
+  toastRevision: 0,
   selectedPeriodOffset: 0,
   dataRevision: 0,
   setQuickAddOpen: (open) =>
     set((state) => ({
       isQuickAddOpen: open,
       quickAddStubContext: open ? state.quickAddStubContext : 'default',
+      quickAddLoanId: open ? state.quickAddLoanId : null,
       quickAddEditingTransactionId: open ? state.quickAddEditingTransactionId : null,
     })),
   openQuickAdd: (context = 'default') =>
     set({
       isQuickAddOpen: true,
       quickAddStubContext: context,
-      quickAddMode: 'expense',
+      quickAddMode: context === 'loan_banner' ? 'loan_payment' : 'expense',
+      quickAddLoanId: null,
       quickAddEditingTransactionId: null,
     }),
   openQuickAddCreate: (mode = 'expense') =>
@@ -62,18 +69,29 @@ export const useAppStore = create<AppUiState>((set) => ({
       isQuickAddOpen: true,
       quickAddStubContext: 'default',
       quickAddMode: mode,
+      quickAddLoanId: null,
+      quickAddEditingTransactionId: null,
+    }),
+  openQuickAddLoan: (loanId = null) =>
+    set({
+      isQuickAddOpen: true,
+      quickAddStubContext: 'default',
+      quickAddMode: 'loan_payment',
+      quickAddLoanId: loanId ?? null,
       quickAddEditingTransactionId: null,
     }),
   openQuickAddEdit: (transactionId) =>
     set({
       isQuickAddOpen: true,
       quickAddStubContext: 'default',
+      quickAddLoanId: null,
       quickAddEditingTransactionId: transactionId,
     }),
   closeQuickAdd: () =>
     set({
       isQuickAddOpen: false,
       quickAddStubContext: 'default',
+      quickAddLoanId: null,
       quickAddEditingTransactionId: null,
     }),
   openTransactionDetail: (transactionId) =>
@@ -85,9 +103,10 @@ export const useAppStore = create<AppUiState>((set) => ({
       activeDetailTransactionId: null,
     }),
   showToast: (message) =>
-    set({
+    set((state) => ({
       toastMessage: message,
-    }),
+      toastRevision: state.toastRevision + 1,
+    })),
   clearToast: () =>
     set({
       toastMessage: null,
@@ -100,9 +119,11 @@ export const useAppStore = create<AppUiState>((set) => ({
       isQuickAddOpen: false,
       quickAddStubContext: 'default',
       quickAddMode: 'expense',
+      quickAddLoanId: null,
       quickAddEditingTransactionId: null,
       activeDetailTransactionId: null,
       toastMessage: null,
+      toastRevision: 0,
       selectedPeriodOffset: 0,
     }),
 }));

@@ -22,9 +22,13 @@ import {
   Icon,
   IconButton,
   SegmentedControl,
+  ToggleSwitch,
 } from '@/components/ui';
 import type { CategoryRow, HouseholdRow, MemberRow } from '@/db/schema';
 import { listActiveCategories } from '@/features/categories/repository';
+import { logLoanPayment } from '@/features/loans/actions';
+import { formatCentsForInput } from '@/features/loans/form-parsers';
+import { getLoansDashboardSnapshot, type LoanCardItem } from '@/features/loans/queries';
 import { syncEngine } from '@/features/sync/engine';
 import { useSyncStore } from '@/features/sync/store';
 import { toLocalCalendarDate, type LocalCalendarDate } from '@/lib/period';
@@ -75,9 +79,11 @@ interface QuickAddInitialData {
   readonly actorMember: MemberRow | null;
   readonly members: readonly MemberRow[];
   readonly allCategories: readonly CategoryRow[];
+  readonly unpaidLoans: readonly LoanCardItem[];
   readonly mode: QuickAddMode;
   readonly rawInput: string;
   readonly selectedCategoryId: string | null;
+  readonly selectedLoanId: string | null;
   readonly selectedMemberId: string | null;
   readonly selectedDate: LocalCalendarDate;
   readonly existingOccurredAtMs: number | null;
@@ -86,7 +92,27 @@ interface QuickAddInitialData {
   readonly isNoteExpanded: boolean;
 }
 
-/** Global Quick Add bottom sheet for creating and editing Expense and Income entries. */
+function resolveDefaultUnpaidLoan(
+  unpaidLoans: readonly LoanCardItem[],
+  preferredLoanId: string | null,
+): LoanCardItem | null {
+  if (unpaidLoans.length === 0) {
+    return null;
+  }
+  if (preferredLoanId) {
+    const matched = unpaidLoans.find((item) => item.loan.id === preferredLoanId);
+    if (matched) {
+      return matched;
+    }
+  }
+  return (
+    unpaidLoans.find(
+      (item) => item.dueStatus === 'overdue' || item.dueStatus === 'due_soon',
+    ) ?? unpaidLoans[0]
+  );
+}
+
+/** Global Quick Add bottom sheet for creating and editing Expense, Income, and Loan Payment entries. */
 export function QuickAddSheet() {
   const sheetRef = useRef<BottomSheetModal>(null);
   const submitLockRef = useRef(false);
@@ -95,6 +121,7 @@ export function QuickAddSheet() {
 
   const isQuickAddOpen = useAppStore((s) => s.isQuickAddOpen);
   const quickAddMode = useAppStore((s) => s.quickAddMode);
+  const quickAddLoanId = useAppStore((s) => s.quickAddLoanId);
   const quickAddEditingTransactionId = useAppStore((s) => s.quickAddEditingTransactionId);
   const closeQuickAdd = useAppStore((s) => s.closeQuickAdd);
   const bumpDataRevision = useAppStore((s) => s.bumpDataRevision);
@@ -109,9 +136,11 @@ export function QuickAddSheet() {
         actorMember: null,
         members: [],
         allCategories: [],
+        unpaidLoans: [],
         mode: quickAddMode,
         rawInput: '',
         selectedCategoryId: null,
+        selectedLoanId: null,
         selectedMemberId: null,
         selectedDate: todayDate,
         existingOccurredAtMs: null,
@@ -129,9 +158,11 @@ export function QuickAddSheet() {
         actorMember: null,
         members: [],
         allCategories: [],
+        unpaidLoans: [],
         mode: quickAddMode,
         rawInput: '',
         selectedCategoryId: null,
+        selectedLoanId: null,
         selectedMemberId: null,
         selectedDate: todayDate,
         existingOccurredAtMs: null,
@@ -144,6 +175,14 @@ export function QuickAddSheet() {
     const ctx = ctxRes.value;
     const catRes = listActiveCategories(ctx.household.id);
     const activeCats = catRes.ok ? catRes.value : [];
+    const loansRes = getLoansDashboardSnapshot({
+      currentDate: todayDate,
+      householdId: ctx.household.id,
+    });
+    const unpaidLoans =
+      loansRes.ok && loansRes.value
+        ? loansRes.value.loans.filter((item) => item.remainingPrincipalCents > 0)
+        : [];
     const decimals = getCurrencyDecimals(ctx.household.baseCurrency);
 
     if (quickAddEditingTransactionId) {
@@ -158,9 +197,11 @@ export function QuickAddSheet() {
           actorMember: ctx.actorMember,
           members: ctx.members,
           allCategories: activeCats,
+          unpaidLoans,
           mode: quickAddMode,
           rawInput: '',
           selectedCategoryId: null,
+          selectedLoanId: null,
           selectedMemberId: null,
           selectedDate: todayDate,
           existingOccurredAtMs: null,
@@ -180,9 +221,11 @@ export function QuickAddSheet() {
         actorMember: ctx.actorMember,
         members: ctx.members,
         allCategories: activeCats,
+        unpaidLoans,
         mode: editMode,
         rawInput: formatMinorUnitsToRawInput(detail.amountCents, decimals),
         selectedCategoryId: matchingCat ? matchingCat.id : null,
+        selectedLoanId: null,
         selectedMemberId: detail.memberId,
         selectedDate: toLocalCalendarDate(new Date(detail.occurredAtMs)),
         existingOccurredAtMs: detail.occurredAtMs,
@@ -192,10 +235,19 @@ export function QuickAddSheet() {
       };
     }
 
-    const latestRes = getLatestCategoryForType({
-      householdId: ctx.household.id,
-      kind: quickAddMode,
-    });
+    const defaultLoan = resolveDefaultUnpaidLoan(unpaidLoans, quickAddLoanId);
+    const initialRawInput =
+      quickAddMode === 'loan_payment' && defaultLoan?.loan.minimumPaymentCents
+        ? formatCentsForInput(defaultLoan.loan.minimumPaymentCents, ctx.household.baseCurrency)
+        : '';
+
+    const latestRes =
+      quickAddMode === 'expense' || quickAddMode === 'income'
+        ? getLatestCategoryForType({
+            householdId: ctx.household.id,
+            kind: quickAddMode,
+          })
+        : null;
 
     return {
       status: 'ready',
@@ -203,9 +255,11 @@ export function QuickAddSheet() {
       actorMember: ctx.actorMember,
       members: ctx.members,
       allCategories: activeCats,
+      unpaidLoans,
       mode: quickAddMode,
-      rawInput: '',
-      selectedCategoryId: latestRes.ok ? latestRes.value : null,
+      rawInput: initialRawInput,
+      selectedCategoryId: latestRes && latestRes.ok ? latestRes.value : null,
+      selectedLoanId: defaultLoan ? defaultLoan.loan.id : null,
       selectedMemberId: ctx.actorMember.id,
       selectedDate: todayDate,
       existingOccurredAtMs: null,
@@ -213,7 +267,7 @@ export function QuickAddSheet() {
       noteInput: '',
       isNoteExpanded: false,
     };
-  }, [isQuickAddOpen, quickAddEditingTransactionId, quickAddMode]);
+  }, [isQuickAddOpen, quickAddEditingTransactionId, quickAddMode, quickAddLoanId]);
 
   const [lastSessionKey, setLastSessionKey] = useState<string>('closed');
   const [mode, setMode] = useState<QuickAddMode>(initialData.mode);
@@ -221,6 +275,11 @@ export function QuickAddSheet() {
   const [selectedCategoryId, setSelectedCategoryId] = useState<string | null>(
     initialData.selectedCategoryId,
   );
+  const [selectedLoanId, setSelectedLoanId] = useState<string | null>(
+    initialData.selectedLoanId,
+  );
+  const [isExtraPrincipal, setIsExtraPrincipal] = useState(false);
+  const [hasManualAmountEdit, setHasManualAmountEdit] = useState(false);
   const [selectedMemberId, setSelectedMemberId] = useState<string | null>(
     initialData.selectedMemberId,
   );
@@ -234,7 +293,7 @@ export function QuickAddSheet() {
 
   // Sync form draft state when the sheet opens for a new create/edit session
   const currentSessionKey = isQuickAddOpen
-    ? `open:${quickAddEditingTransactionId ?? 'create'}:${quickAddMode}`
+    ? `open:${quickAddEditingTransactionId ?? 'create'}:${quickAddMode}:${quickAddLoanId ?? ''}`
     : 'closed';
   if (lastSessionKey !== currentSessionKey) {
     setLastSessionKey(currentSessionKey);
@@ -242,6 +301,9 @@ export function QuickAddSheet() {
       setMode(initialData.mode);
       setRawInput(initialData.rawInput);
       setSelectedCategoryId(initialData.selectedCategoryId);
+      setSelectedLoanId(initialData.selectedLoanId);
+      setIsExtraPrincipal(false);
+      setHasManualAmountEdit(false);
       setSelectedMemberId(initialData.selectedMemberId);
       setSelectedDate(initialData.selectedDate);
       setTitleInput(initialData.titleInput);
@@ -284,22 +346,51 @@ export function QuickAddSheet() {
     closeQuickAdd();
   }, [closeQuickAdd]);
 
-  const { household, actorMember, members, allCategories } = initialData;
+  const { household, actorMember, members, allCategories, unpaidLoans } = initialData;
   const currencyCode = household?.baseCurrency ?? 'USD';
   const decimals = getCurrencyDecimals(currencyCode);
   const quickChips = useMemo(() => getQuickAddChips(currencyCode), [currencyCode]);
   const modeCategories = useMemo(
-    () => allCategories.filter((c) => c.kind === mode),
+    () =>
+      mode === 'expense' || mode === 'income'
+        ? allCategories.filter((c) => c.kind === mode)
+        : [],
     [allCategories, mode],
   );
   const isMissingCatalog =
-    !household || !actorMember || members.length === 0 || modeCategories.length === 0;
+    !household ||
+    !actorMember ||
+    members.length === 0 ||
+    (mode === 'loan_payment' ? unpaidLoans.length === 0 : modeCategories.length === 0);
 
   const handleModeChange = useCallback(
     (nextMode: string) => {
-      if (nextMode !== 'expense' && nextMode !== 'income') return;
+      if (nextMode !== 'expense' && nextMode !== 'income' && nextMode !== 'loan_payment') return;
+      if (isEditing && nextMode === 'loan_payment') return;
       if (nextMode === mode) return;
+
+      const prevMode = mode;
       setMode(nextMode);
+
+      if (nextMode === 'loan_payment') {
+        const targetLoan =
+          unpaidLoans.find((item) => item.loan.id === selectedLoanId) ??
+          resolveDefaultUnpaidLoan(unpaidLoans, quickAddLoanId);
+        setSelectedLoanId(targetLoan ? targetLoan.loan.id : null);
+        if (!hasManualAmountEdit) {
+          setRawInput(
+            targetLoan?.loan.minimumPaymentCents
+              ? formatCentsForInput(targetLoan.loan.minimumPaymentCents, currencyCode)
+              : '',
+          );
+        }
+        return;
+      }
+
+      if (prevMode === 'loan_payment' && !hasManualAmountEdit) {
+        setRawInput('');
+      }
+
       if (household) {
         const latestRes = getLatestCategoryForType({
           householdId: household.id,
@@ -310,11 +401,35 @@ export function QuickAddSheet() {
         setSelectedCategoryId(null);
       }
     },
-    [mode, household],
+    [
+      isEditing,
+      mode,
+      household,
+      unpaidLoans,
+      selectedLoanId,
+      quickAddLoanId,
+      hasManualAmountEdit,
+      currencyCode,
+    ],
+  );
+
+  const handleSelectLoan = useCallback(
+    (loanItem: LoanCardItem) => {
+      setSelectedLoanId(loanItem.loan.id);
+      if (!hasManualAmountEdit) {
+        setRawInput(
+          loanItem.loan.minimumPaymentCents
+            ? formatCentsForInput(loanItem.loan.minimumPaymentCents, currencyCode)
+            : '',
+        );
+      }
+    },
+    [hasManualAmountEdit, currencyCode],
   );
 
   const handleKeyPress = useCallback(
     (key: KeypadKey) => {
+      setHasManualAmountEdit(true);
       setRawInput((prev) => applyKeypadKey(prev, key, decimals));
     },
     [decimals],
@@ -322,6 +437,7 @@ export function QuickAddSheet() {
 
   const handleQuickChip = useCallback(
     (minorUnits: number) => {
+      setHasManualAmountEdit(true);
       setRawInput((prev) => {
         const res = addQuickChipAmount(prev, minorUnits, decimals);
         if (res.capped) {
@@ -341,7 +457,10 @@ export function QuickAddSheet() {
       showToast('Household context unavailable');
       return;
     }
-    if (modeCategories.length === 0 || members.length === 0) {
+    if (members.length === 0) {
+      return;
+    }
+    if (mode !== 'loan_payment' && modeCategories.length === 0) {
       return;
     }
 
@@ -355,6 +474,46 @@ export function QuickAddSheet() {
         return;
       }
 
+      const occurredAtMs = resolveTransactionOccurredAtMs(
+        selectedDate,
+        today,
+        initialData.existingOccurredAtMs,
+      );
+
+      if (mode === 'loan_payment') {
+        const selectedLoan = unpaidLoans.find((item) => item.loan.id === selectedLoanId);
+        if (!selectedLoan) {
+          showToast('Add an active loan in Loans first');
+          return;
+        }
+
+        const loanPayRes = logLoanPayment({
+          householdId: household.id,
+          loanId: selectedLoan.loan.id,
+          loanName: selectedLoan.loan.name,
+          amountCents,
+          memberId: selectedMemberId ?? actorMember.id,
+          isExtraPrincipal,
+          occurredAtMs,
+          uid: readCurrentUid(),
+        });
+
+        if (!loanPayRes.ok) {
+          if (loanPayRes.error.code === 'NOT_FOUND') {
+            closeQuickAdd();
+            bumpDataRevision();
+            showToast('This loan was already deleted');
+            return;
+          }
+          showToast(loanPayRes.error.message);
+          return;
+        }
+
+        closeQuickAdd();
+        showToast('Payment logged');
+        return;
+      }
+
       const selectedCategory = modeCategories.find((c) => c.id === selectedCategoryId);
       if (!selectedCategory) {
         showToast('Select a category first');
@@ -363,11 +522,6 @@ export function QuickAddSheet() {
 
       const resolvedTitle = titleInput.trim() || selectedCategory.name;
       const resolvedNote = noteInput.trim() || null;
-      const occurredAtMs = resolveTransactionOccurredAtMs(
-        selectedDate,
-        today,
-        initialData.existingOccurredAtMs,
-      );
 
       const mutationRes = quickAddEditingTransactionId
         ? updateTransaction({
@@ -422,10 +576,13 @@ export function QuickAddSheet() {
     household,
     actorMember,
     modeCategories,
+    unpaidLoans,
     members.length,
     rawInput,
     decimals,
     selectedCategoryId,
+    selectedLoanId,
+    isExtraPrincipal,
     titleInput,
     noteInput,
     selectedDate,
@@ -474,7 +631,9 @@ export function QuickAddSheet() {
                 ? 'Save Changes'
                 : mode === 'expense'
                   ? 'Save Expense'
-                  : 'Save Income'
+                  : mode === 'income'
+                    ? 'Save Income'
+                    : 'Save Payment'
             }
             loading={submitting}
             disabled={submitting || isMissingCatalog}
@@ -536,10 +695,18 @@ export function QuickAddSheet() {
           </View>
 
           <SegmentedControl
-            options={[
-              { key: 'expense', label: 'Expense' },
-              { key: 'income', label: 'Income' },
-            ]}
+            options={
+              isEditing
+                ? [
+                    { key: 'expense', label: 'Expense' },
+                    { key: 'income', label: 'Income' },
+                  ]
+                : [
+                    { key: 'expense', label: 'Expense' },
+                    { key: 'income', label: 'Income' },
+                    { key: 'loan_payment', label: 'Loan Payment' },
+                  ]
+            }
             value={mode}
             onChange={handleModeChange}
           />
@@ -604,7 +771,40 @@ export function QuickAddSheet() {
             </View>
           ) : null}
 
-          {isMissingCatalog ? (
+          {mode === 'loan_payment' ? (
+            unpaidLoans.length === 0 ? (
+              <Card padding="default">
+                <AppText variant="body" tone="secondary">
+                  Add an active loan in Loans first
+                </AppText>
+              </Card>
+            ) : (
+              <>
+                <View style={{ gap: spacing.xs }}>
+                  <AppText variant="caption" tone="secondary">
+                    Loan
+                  </AppText>
+                  <ChipGroup>
+                    {unpaidLoans.map((item) => (
+                      <Chip
+                        key={item.loan.id}
+                        emoji={item.loan.icon}
+                        label={item.loan.name}
+                        selected={selectedLoanId === item.loan.id}
+                        onPress={() => handleSelectLoan(item)}
+                      />
+                    ))}
+                  </ChipGroup>
+                </View>
+
+                <ToggleSwitch
+                  label="Extra Principal Payment"
+                  value={isExtraPrincipal}
+                  onValueChange={setIsExtraPrincipal}
+                />
+              </>
+            )
+          ) : isMissingCatalog ? (
             <Card padding="default">
               <AppText variant="body" tone="secondary">
                 No active {mode} categories or household members are available right now.
@@ -656,73 +856,77 @@ export function QuickAddSheet() {
             </ChipGroup>
           </View>
 
-          <View style={{ gap: spacing.xs }}>
-            <AppText variant="caption" tone="secondary">
-              Merchant or source
-            </AppText>
-            <BottomSheetTextInput
-              value={titleInput}
-              onChangeText={setTitleInput}
-              maxLength={120}
-              placeholder="Merchant or source"
-              placeholderTextColor={colors.textSecondary}
-              accessibilityLabel="Merchant or source"
-              onFocus={() => setIsTextInputFocused(true)}
-              onBlur={() => setIsTextInputFocused(false)}
-              style={{
-                minHeight: 48,
-                backgroundColor: colors.bgCard,
-                borderWidth: 1,
-                borderColor: colors.borderSubtle,
-                borderRadius: radii.input,
-                paddingHorizontal: spacing.cardCompactX,
-                fontSize: bodyType.fontSize,
-                lineHeight: bodyType.lineHeight,
-                color: colors.textPrimary,
-                fontFamily: inputFontFamily,
-              }}
-            />
-          </View>
+          {mode !== 'loan_payment' ? (
+            <>
+              <View style={{ gap: spacing.xs }}>
+                <AppText variant="caption" tone="secondary">
+                  Merchant or source
+                </AppText>
+                <BottomSheetTextInput
+                  value={titleInput}
+                  onChangeText={setTitleInput}
+                  maxLength={120}
+                  placeholder="Merchant or source"
+                  placeholderTextColor={colors.textSecondary}
+                  accessibilityLabel="Merchant or source"
+                  onFocus={() => setIsTextInputFocused(true)}
+                  onBlur={() => setIsTextInputFocused(false)}
+                  style={{
+                    minHeight: 48,
+                    backgroundColor: colors.bgCard,
+                    borderWidth: 1,
+                    borderColor: colors.borderSubtle,
+                    borderRadius: radii.input,
+                    paddingHorizontal: spacing.cardCompactX,
+                    fontSize: bodyType.fontSize,
+                    lineHeight: bodyType.lineHeight,
+                    color: colors.textPrimary,
+                    fontFamily: inputFontFamily,
+                  }}
+                />
+              </View>
 
-          {!isNoteExpanded ? (
-            <Button
-              variant="soft"
-              label="Add note"
-              onPress={() => setIsNoteExpanded(true)}
-              style={{ alignSelf: 'flex-start' }}
-            />
-          ) : (
-            <View style={{ gap: spacing.xs }}>
-              <AppText variant="caption" tone="secondary">
-                Note
-              </AppText>
-              <BottomSheetTextInput
-                value={noteInput}
-                onChangeText={setNoteInput}
-                maxLength={1000}
-                multiline
-                placeholder="Add note"
-                placeholderTextColor={colors.textSecondary}
-                accessibilityLabel="Add note"
-                onFocus={() => setIsTextInputFocused(true)}
-                onBlur={() => setIsTextInputFocused(false)}
-                style={{
-                  minHeight: 72,
-                  backgroundColor: colors.bgCard,
-                  borderWidth: 1,
-                  borderColor: colors.borderSubtle,
-                  borderRadius: radii.input,
-                  paddingHorizontal: spacing.cardCompactX,
-                  paddingVertical: spacing.sm,
-                  fontSize: bodyType.fontSize,
-                  lineHeight: bodyType.lineHeight,
-                  color: colors.textPrimary,
-                  fontFamily: inputFontFamily,
-                  textAlignVertical: 'top',
-                }}
-              />
-            </View>
-          )}
+              {!isNoteExpanded ? (
+                <Button
+                  variant="soft"
+                  label="Add note"
+                  onPress={() => setIsNoteExpanded(true)}
+                  style={{ alignSelf: 'flex-start' }}
+                />
+              ) : (
+                <View style={{ gap: spacing.xs }}>
+                  <AppText variant="caption" tone="secondary">
+                    Note
+                  </AppText>
+                  <BottomSheetTextInput
+                    value={noteInput}
+                    onChangeText={setNoteInput}
+                    maxLength={1000}
+                    multiline
+                    placeholder="Add note"
+                    placeholderTextColor={colors.textSecondary}
+                    accessibilityLabel="Add note"
+                    onFocus={() => setIsTextInputFocused(true)}
+                    onBlur={() => setIsTextInputFocused(false)}
+                    style={{
+                      minHeight: 72,
+                      backgroundColor: colors.bgCard,
+                      borderWidth: 1,
+                      borderColor: colors.borderSubtle,
+                      borderRadius: radii.input,
+                      paddingHorizontal: spacing.cardCompactX,
+                      paddingVertical: spacing.sm,
+                      fontSize: bodyType.fontSize,
+                      lineHeight: bodyType.lineHeight,
+                      color: colors.textPrimary,
+                      fontFamily: inputFontFamily,
+                      textAlignVertical: 'top',
+                    }}
+                  />
+                </View>
+              )}
+            </>
+          ) : null}
         </BottomSheetScrollView>
       </BottomSheetModal>
 
