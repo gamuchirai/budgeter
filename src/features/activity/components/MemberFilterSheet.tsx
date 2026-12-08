@@ -6,9 +6,8 @@ import {
 } from '@gorhom/bottom-sheet';
 import { useCallback, useEffect, useRef } from 'react';
 import { Pressable, View } from 'react-native';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
-import { AppText, Avatar, Icon, IconButton } from '@/components/ui';
+import { AppText, Avatar, Icon, IconButton, useOverlayInsets } from '@/components/ui';
 import type { MemberRow } from '@/db/schema';
 import { colors, radii, shadows, spacing } from '@/theme/tokens';
 
@@ -29,7 +28,7 @@ export function MemberFilterSheet({
   onDismiss,
 }: MemberFilterSheetProps) {
   const sheetRef = useRef<BottomSheetModal>(null);
-  const insets = useSafeAreaInsets();
+  const { topInset, bottomPadding } = useOverlayInsets();
 
   useEffect(() => {
     if (visible) {
@@ -62,6 +61,7 @@ export function MemberFilterSheet({
   return (
     <BottomSheetModal
       ref={sheetRef}
+      topInset={topInset}
       enableDynamicSizing
       enablePanDownToClose
       onDismiss={onDismiss}
@@ -77,7 +77,7 @@ export function MemberFilterSheet({
       <BottomSheetScrollView
         contentContainerStyle={{
           paddingHorizontal: spacing.lg,
-          paddingBottom: Math.max(insets.bottom, spacing.xl),
+          paddingBottom: bottomPadding,
           gap: spacing.sm,
         }}
       >

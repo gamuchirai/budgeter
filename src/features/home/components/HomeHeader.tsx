@@ -1,3 +1,4 @@
+import { useState } from 'react';
 import { Pressable, View } from 'react-native';
 
 import { AppText, AvatarStack, Icon, type AvatarStackItem } from '@/components/ui';
@@ -20,6 +21,7 @@ export function HomeHeader({
   onPressPeriodPicker,
   onPressFamilyHub,
 }: HomeHeaderProps) {
+  const [periodPressed, setPeriodPressed] = useState(false);
   const avatarItems: AvatarStackItem[] =
     members.length > 0
       ? members.map((member) => ({
@@ -42,6 +44,7 @@ export function HomeHeader({
         alignItems: 'flex-start',
         justifyContent: 'space-between',
         gap: spacing.md,
+        minHeight: spacing.screenHeaderMinHeight,
       }}
     >
       <View style={{ flex: 1, minWidth: 0, alignItems: 'flex-start' }}>
@@ -50,7 +53,9 @@ export function HomeHeader({
           accessibilityLabel={`Select billing period, currently ${selectedPeriod.label}`}
           testID="home-period-pill"
           onPress={onPressPeriodPicker}
-          style={({ pressed }) => ({
+          onPressIn={() => setPeriodPressed(true)}
+          onPressOut={() => setPeriodPressed(false)}
+          style={{
             minHeight: spacing.minTouch,
             paddingHorizontal: spacing.md,
             borderRadius: radii.full,
@@ -60,8 +65,8 @@ export function HomeHeader({
             flexDirection: 'row',
             alignItems: 'center',
             gap: spacing.xs,
-            opacity: pressed ? 0.85 : 1,
-          })}
+            opacity: periodPressed ? 0.85 : 1,
+          }}
         >
           <AppText variant="caption" weight="semibold" numberOfLines={1}>
             {selectedPeriod.label}

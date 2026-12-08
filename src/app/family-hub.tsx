@@ -120,6 +120,7 @@ export default function FamilyHubModal() {
           alignItems: 'center',
           justifyContent: 'space-between',
           gap: spacing.md,
+          minHeight: spacing.screenHeaderMinHeight,
         }}
       >
         <View style={{ flex: 1, minWidth: 0 }}>

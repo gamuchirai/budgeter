@@ -2,6 +2,7 @@ import { Modal, Pressable, ScrollView, View } from 'react-native';
 
 import { AppText } from './AppText';
 import { Icon } from './Icon';
+import { useOverlayInsets } from './use-overlay-insets';
 import { type SelectablePeriod } from '@/lib/period';
 import { colors, radii, shadows, spacing } from '@/theme/tokens';
 
@@ -25,6 +26,8 @@ export function PeriodPickerSheet({
   onSelect,
   onClose,
 }: PeriodPickerSheetProps) {
+  const { topInset, bottomPadding } = useOverlayInsets();
+
   return (
     <Modal
       visible={visible}
@@ -32,7 +35,14 @@ export function PeriodPickerSheet({
       animationType="slide"
       onRequestClose={onClose}
     >
-      <View style={{ flex: 1, justifyContent: 'flex-end', backgroundColor: colors.scrim }}>
+      <View
+        style={{
+          flex: 1,
+          justifyContent: 'flex-end',
+          backgroundColor: colors.scrim,
+          paddingTop: topInset,
+        }}
+      >
         <Pressable
           style={{ flex: 1 }}
           accessibilityRole="button"
@@ -45,7 +55,7 @@ export function PeriodPickerSheet({
             borderTopLeftRadius: radii.sheet,
             borderTopRightRadius: radii.sheet,
             paddingTop: spacing.md,
-            paddingBottom: spacing['2xl'],
+            paddingBottom: bottomPadding,
             maxHeight: '78%',
             boxShadow: shadows.sheet,
           }}
@@ -111,7 +121,7 @@ export function PeriodPickerSheet({
                     onSelect(period.offset);
                     onClose();
                   }}
-                  style={({ pressed }) => ({
+                  style={{
                     minHeight: 52,
                     borderRadius: radii.input,
                     paddingHorizontal: spacing.lg,
@@ -123,8 +133,7 @@ export function PeriodPickerSheet({
                     alignItems: 'center',
                     justifyContent: 'space-between',
                     gap: spacing.md,
-                    opacity: pressed ? 0.85 : 1,
-                  })}
+                  }}
                 >
                   <View style={{ flex: 1, minWidth: 0, gap: 2 }}>
                     <AppText

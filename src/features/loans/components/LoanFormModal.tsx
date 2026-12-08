@@ -1,7 +1,22 @@
 import { useState } from 'react';
-import { Modal, Pressable, ScrollView, View } from 'react-native';
+import {
+  KeyboardAvoidingView,
+  Modal,
+  Platform,
+  Pressable,
+  ScrollView,
+  View,
+} from 'react-native';
 
-import { AppText, Button, Chip, ChipGroup, IconButton, TextInputField } from '@/components/ui';
+import {
+  AppText,
+  Button,
+  Chip,
+  ChipGroup,
+  IconButton,
+  TextInputField,
+  useOverlayInsets,
+} from '@/components/ui';
 import { colors, radii, shadows, spacing } from '@/theme/tokens';
 import { formatBpsForInput, formatCentsForInput } from '../form-parsers';
 import type { LoanCardItem } from '../queries';
@@ -53,6 +68,7 @@ function LoanFormContent({
     existingLoan ? formatBpsForInput(existingLoan.interestRateBps) : '',
   );
   const [dueDayOfMonth, setDueDayOfMonth] = useState<number>(existingLoan?.dueDayOfMonth ?? 1);
+  const { topInset, bottomPadding } = useOverlayInsets();
 
   const existingIcon = existingLoan?.icon;
   const iconOptions =
@@ -77,7 +93,15 @@ function LoanFormContent({
   };
 
   return (
-    <View style={{ flex: 1, justifyContent: 'flex-end', backgroundColor: colors.scrim }}>
+    <KeyboardAvoidingView
+      style={{
+        flex: 1,
+        justifyContent: 'flex-end',
+        backgroundColor: colors.scrim,
+        paddingTop: topInset,
+      }}
+      behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
+    >
       <Pressable
         style={{ flex: 1 }}
         accessibilityRole="button"
@@ -90,7 +114,7 @@ function LoanFormContent({
           borderTopLeftRadius: radii.sheet,
           borderTopRightRadius: radii.sheet,
           paddingTop: spacing.md,
-          paddingBottom: spacing['2xl'],
+          paddingBottom: bottomPadding,
           paddingHorizontal: spacing.lg,
           maxHeight: '90%',
           gap: spacing.md,
@@ -243,6 +267,6 @@ function LoanFormContent({
           <Button variant="secondary" label="Cancel" onPress={onClose} />
         </View>
       </View>
-    </View>
+    </KeyboardAvoidingView>
   );
 }

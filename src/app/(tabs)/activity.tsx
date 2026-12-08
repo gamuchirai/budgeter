@@ -19,6 +19,7 @@ import {
   Screen,
   TextInputField,
 } from '@/components/ui';
+import { useTabBarClearance } from '@/components/navigation/HearthTabBar';
 import { MemberFilterSheet } from '@/features/activity/components/MemberFilterSheet';
 import { useActivityFeed, type ActivityListItem } from '@/features/activity/use-activity-feed';
 import type { ActivityFilterType } from '@/features/transactions/queries';
@@ -35,6 +36,7 @@ const FILTER_OPTIONS: readonly { readonly value: ActivityFilterType; readonly la
 ];
 
 export default function ActivityScreen() {
+  const tabBarClearance = useTabBarClearance();
   const {
     searchInput,
     setSearchInput,
@@ -89,7 +91,7 @@ export default function ActivityScreen() {
           accessibilityRole="button"
           accessibilityLabel={`${tx.title}, ${formattedAmount}`}
           onPress={() => openTransactionDetail(tx.id)}
-          style={({ pressed }) => ({
+          style={{
             minHeight: 56,
             flexDirection: 'row',
             alignItems: 'center',
@@ -97,11 +99,11 @@ export default function ActivityScreen() {
             paddingHorizontal: spacing.cardCompactX,
             paddingVertical: spacing.sm,
             marginBottom: spacing.xs,
-            backgroundColor: pressed ? colors.surfaceSubtle : colors.bgCard,
+            backgroundColor: colors.bgCard,
             borderRadius: radii.pillCard,
             borderWidth: 1,
             borderColor: colors.borderSubtle,
-          })}
+          }}
         >
           <View
             style={{
@@ -150,7 +152,14 @@ export default function ActivityScreen() {
   const listHeader = useMemo(
     () => (
       <View style={{ gap: spacing.sm, paddingBottom: spacing.sm }}>
-        <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
+        <View
+          style={{
+            minHeight: spacing.screenHeaderMinHeight,
+            flexDirection: 'row',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+          }}
+        >
           <AppText variant="title" weight="extrabold">
             Activity
           </AppText>
@@ -226,7 +235,7 @@ export default function ActivityScreen() {
         onEndReached={loadMore}
         onEndReachedThreshold={0.4}
         showsVerticalScrollIndicator={false}
-        contentContainerStyle={{ paddingBottom: 120, flexGrow: 1 }}
+        contentContainerStyle={{ paddingBottom: tabBarClearance, flexGrow: 1 }}
         refreshControl={
           <RefreshControl
             refreshing={refreshing}

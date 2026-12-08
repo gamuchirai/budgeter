@@ -280,4 +280,55 @@ describe('LoansScreen & Loan modals', () => {
     await fireEvent.press(screen.getByText('Confirm Delete'));
     expect(onDelete).toHaveBeenCalledWith('loan-1');
   });
+
+  // covers: AC-6
+  it('renders LoanCard status badges, press feedback with plain style object, and hides Log Payment when paid off', async () => {
+    const { LoanCard } = require('../../src/features/loans/components/LoanCard');
+    const { StyleSheet } = require('react-native');
+    const onPressCard = jest.fn();
+    const onLogPayment = jest.fn();
+
+    await render(
+      <LoanCard
+        item={makeLoanItem({ dueStatus: 'overdue' })}
+        currencyCode="USD"
+        currentDate={{ year: 2026, month: 12, day: 10 }}
+        onPressCard={onPressCard}
+        onLogPayment={onLogPayment}
+      />,
+    );
+
+    expect(screen.getByText('Overdue')).toBeOnTheScreen();
+    const cardButton = screen.getByRole('button', { name: 'Car Loan loan details' });
+    expect(typeof cardButton.props.style).not.toBe('function');
+    expect((StyleSheet.flatten(cardButton.props.style) as Record<string, unknown>).opacity).toBe(1);
+
+    await fireEvent(cardButton, 'pressIn');
+    expect((StyleSheet.flatten(cardButton.props.style) as Record<string, unknown>).opacity).toBe(0.85);
+    await fireEvent(cardButton, 'pressOut');
+    expect((StyleSheet.flatten(cardButton.props.style) as Record<string, unknown>).opacity).toBe(1);
+
+    await fireEvent.press(cardButton);
+    expect(onPressCard).toHaveBeenCalledWith('loan-1');
+
+    await fireEvent.press(screen.getByRole('button', { name: 'Log Payment' }));
+    expect(onLogPayment).toHaveBeenCalledWith('loan-1');
+
+    await render(
+      <LoanCard
+        item={makeLoanItem({
+          remainingPrincipalCents: 0,
+          payoffPercent: 100,
+          dueStatus: 'paid_off',
+        })}
+        currencyCode="USD"
+        currentDate={{ year: 2026, month: 12, day: 10 }}
+        onPressCard={onPressCard}
+        onLogPayment={onLogPayment}
+      />,
+    );
+
+    expect(screen.getByText('Paid Off')).toBeOnTheScreen();
+    expect(screen.queryByRole('button', { name: 'Log Payment' })).toBeNull();
+  });
 });

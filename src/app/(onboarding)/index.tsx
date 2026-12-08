@@ -277,7 +277,11 @@ export default function OnboardingScreen() {
   const displayedError = localError ?? storeError?.message ?? null;
 
   return (
-    <Screen scroll contentContainerStyle={{ paddingVertical: spacing.lg, gap: spacing.lg }}>
+    <Screen
+      scroll
+      keyboardAvoiding
+      contentContainerStyle={{ paddingVertical: spacing.lg, gap: spacing.lg }}
+    >
       <View style={{ gap: spacing.xs }}>
         <AppText variant="title">Welcome to Hearth</AppText>
         <AppText variant="body" tone="secondary">

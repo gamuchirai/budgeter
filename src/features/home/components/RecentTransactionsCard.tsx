@@ -1,3 +1,4 @@
+import { useState } from 'react';
 import { Pressable, View } from 'react-native';
 
 import { AppText, Avatar, Card, Icon } from '@/components/ui';
@@ -18,6 +19,8 @@ export function RecentTransactionsCard({
   onPressSeeAll,
   onPressTransaction,
 }: RecentTransactionsCardProps) {
+  const [seeAllPressed, setSeeAllPressed] = useState(false);
+
   return (
     <View style={{ gap: spacing.md }}>
       <View
@@ -33,13 +36,15 @@ export function RecentTransactionsCard({
           accessibilityRole="button"
           accessibilityLabel="See all activity"
           onPress={onPressSeeAll}
-          style={({ pressed }) => ({
+          onPressIn={() => setSeeAllPressed(true)}
+          onPressOut={() => setSeeAllPressed(false)}
+          style={{
             minWidth: spacing.minTouch,
             minHeight: spacing.minTouch,
             justifyContent: 'center',
             alignItems: 'flex-end',
-            opacity: pressed ? 0.7 : 1,
-          })}
+            opacity: seeAllPressed ? 0.7 : 1,
+          }}
         >
           <AppText variant="meta" weight="semibold" tone="brand">
             See all
@@ -71,7 +76,7 @@ export function RecentTransactionsCard({
                 accessibilityLabel={`${tx.title}, ${formattedAmount}, ${tx.dateLabel}`}
                 testID={`recent-tx-${tx.id}`}
                 onPress={() => onPressTransaction(tx)}
-                style={({ pressed }) => ({
+                style={{
                   minHeight: 60,
                   paddingHorizontal: spacing.cardCompactX,
                   paddingVertical: spacing.md,
@@ -80,8 +85,8 @@ export function RecentTransactionsCard({
                   gap: spacing.md,
                   borderTopWidth: index === 0 ? 0 : 1,
                   borderTopColor: colors.borderSubtle,
-                  backgroundColor: pressed ? colors.bgCanvas : colors.bgCard,
-                })}
+                  backgroundColor: colors.bgCard,
+                }}
               >
                 <View
                   style={{

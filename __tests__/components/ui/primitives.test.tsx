@@ -1,6 +1,7 @@
 /// <reference types="jest" />
 import { act, fireEvent, render, screen } from '@testing-library/react-native';
-import { Platform, StyleSheet } from 'react-native';
+import { Platform, StyleSheet, View } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import {
   AppText,
@@ -21,6 +22,7 @@ import {
   TextInputField,
   Toast,
   ToggleSwitch,
+  useOverlayInsets,
   type IconName,
 } from '../../../src/components/ui';
 import { ThemeFontProvider } from '../../../src/theme/font-context';
@@ -30,8 +32,19 @@ function flattenStyle(style: unknown) {
   return StyleSheet.flatten(style as never) as Record<string, unknown>;
 }
 
+function OverlayInsetProbe() {
+  const { topInset, bottomPadding } = useOverlayInsets();
+  return (
+    <View
+      testID="overlay-inset-probe"
+      style={{ paddingTop: topInset, paddingBottom: bottomPadding }}
+    />
+  );
+}
+
 describe('Hearth UI Primitives', () => {
   const originalPlatformOs = Platform.OS;
+  const defaultInsets = { top: 44, bottom: 34, left: 0, right: 0 };
 
   afterEach(() => {
     jest.useRealTimers();
@@ -39,6 +52,7 @@ describe('Hearth UI Primitives', () => {
       value: originalPlatformOs,
       configurable: true,
     });
+    jest.mocked(useSafeAreaInsets).mockReturnValue(defaultInsets);
   });
 
   describe('AppText', () => {
@@ -385,6 +399,49 @@ describe('Hearth UI Primitives', () => {
         elevation: 8,
         borderTopColor: colors.borderSubtle,
       });
+    });
+
+    it('floors GlassBar bottom padding at 16pt when the device reports zero', async () => {
+      jest.mocked(useSafeAreaInsets).mockReturnValue({
+        ...defaultInsets,
+        bottom: 0,
+      });
+
+      Object.defineProperty(Platform, 'OS', { value: 'ios', configurable: true });
+      await render(
+        <GlassBar>
+          <Icon name="home" />
+        </GlassBar>
+      );
+
+      expect(flattenStyle(screen.getByTestId('expo-blur-view').props.style)).toMatchObject({
+        height: spacing.navBase + spacing.navMinBottom,
+        paddingBottom: spacing.navMinBottom,
+      });
+      expect(spacing.navMinBottom).toBe(16);
+    });
+
+    it('normalizes shared overlay insets and enables screen keyboard avoidance', async () => {
+      jest.mocked(useSafeAreaInsets).mockReturnValue({
+        ...defaultInsets,
+        bottom: 0,
+      });
+      Object.defineProperty(Platform, 'OS', { value: 'ios', configurable: true });
+
+      await render(
+        <>
+          <OverlayInsetProbe />
+          <Screen scroll keyboardAvoiding>
+            <AppText>Keyboard safe form</AppText>
+          </Screen>
+        </>
+      );
+
+      expect(flattenStyle(screen.getByTestId('overlay-inset-probe').props.style)).toEqual({
+        paddingTop: defaultInsets.top,
+        paddingBottom: spacing.lg,
+      });
+      expect(screen.getByTestId('screen-keyboard-avoiding-view')).toBeOnTheScreen();
     });
 
     // covers: AC-6

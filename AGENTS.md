@@ -6,6 +6,7 @@
 - **Framework**: Expo Router (`scheme: "hearth"`, New Architecture), Firebase Cloud Functions v2
 - **Key dependencies**: `expo-sqlite` + Drizzle ORM, Zustand, NativeWind v4, `@react-native-firebase/*`, `react-native-vision-camera`, `@react-native-ml-kit/text-recognition`, `@google/genai`, `zod`
 - **Package manager**: `npm` (separate `package.json` at root and `functions/`)
+- **Default development environment**: Android using an EAS development build. Assume native modules are available and do not use Expo Go for development or testing.
 
 ## Build approach
 

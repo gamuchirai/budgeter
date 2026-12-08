@@ -1,6 +1,7 @@
 import { RefreshControl, View } from 'react-native';
 
 import { AppText, Button, Card, Screen } from '@/components/ui';
+import { useTabBarClearance } from '@/components/navigation/HearthTabBar';
 import { LoanCard } from '@/features/loans/components/LoanCard';
 import { LoanDetailSheet } from '@/features/loans/components/LoanDetailSheet';
 import { LoanFormModal } from '@/features/loans/components/LoanFormModal';
@@ -13,6 +14,7 @@ import { colors, spacing } from '@/theme/tokens';
  * sequential CRUD modals, and `QuickAddSheet` `Loan Payment` mode.
  */
 export default function LoansScreen() {
+  const tabBarClearance = useTabBarClearance();
   const {
     loadState,
     snapshot,
@@ -37,7 +39,10 @@ export default function LoansScreen() {
 
   if (loadState === 'loading') {
     return (
-      <Screen edges={['top']} contentContainerStyle={{ paddingBottom: 120, gap: spacing.lg }}>
+      <Screen
+        edges={['top']}
+        contentContainerStyle={{ paddingBottom: tabBarClearance, gap: spacing.lg }}
+      >
         <View style={{ paddingTop: spacing.sm, gap: spacing.xs }}>
           <AppText variant="title">Loans & Debt</AppText>
           <AppText variant="meta" tone="secondary">
@@ -56,7 +61,10 @@ export default function LoansScreen() {
 
   if (loadState === 'error') {
     return (
-      <Screen edges={['top']} contentContainerStyle={{ paddingBottom: 120, gap: spacing.lg }}>
+      <Screen
+        edges={['top']}
+        contentContainerStyle={{ paddingBottom: tabBarClearance, gap: spacing.lg }}
+      >
         <View style={{ paddingTop: spacing.sm }}>
           <AppText variant="title">Loans & Debt</AppText>
         </View>
@@ -75,7 +83,10 @@ export default function LoansScreen() {
 
   if (!snapshot) {
     return (
-      <Screen edges={['top']} contentContainerStyle={{ paddingBottom: 120, gap: spacing.lg }}>
+      <Screen
+        edges={['top']}
+        contentContainerStyle={{ paddingBottom: tabBarClearance, gap: spacing.lg }}
+      >
         <View style={{ paddingTop: spacing.sm }}>
           <AppText variant="title">Loans & Debt</AppText>
         </View>
@@ -92,8 +103,9 @@ export default function LoansScreen() {
   return (
     <>
       <Screen
+        scroll
         edges={['top']}
-        contentContainerStyle={{ paddingBottom: 120, gap: spacing.lg }}
+        contentContainerStyle={{ paddingBottom: tabBarClearance, gap: spacing.lg }}
         scrollProps={{
           refreshControl: <RefreshControl refreshing={refreshing} onRefresh={refresh} />,
         }}
@@ -106,6 +118,7 @@ export default function LoansScreen() {
             justifyContent: 'space-between',
             flexWrap: 'wrap',
             gap: spacing.sm,
+            minHeight: spacing.screenHeaderMinHeight,
           }}
         >
           <AppText variant="title">Loans & Debt</AppText>

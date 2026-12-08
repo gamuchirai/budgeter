@@ -1,3 +1,4 @@
+import { useState } from 'react';
 import { Pressable, View } from 'react-native';
 
 import { AppText, Badge, Button, Card, ProgressBar } from '@/components/ui';
@@ -23,6 +24,7 @@ export function LoanCard({
   onPressCard,
   onLogPayment,
 }: LoanCardProps) {
+  const [pressed, setPressed] = useState(false);
   const {
     loan,
     remainingPrincipalCents,
@@ -58,10 +60,12 @@ export function LoanCard({
         accessibilityRole="button"
         accessibilityLabel={`${loan.name} loan details`}
         onPress={() => onPressCard(loan.id)}
-        style={({ pressed }) => ({
+        onPressIn={() => setPressed(true)}
+        onPressOut={() => setPressed(false)}
+        style={{
           gap: spacing.md,
           opacity: pressed ? 0.85 : 1,
-        })}
+        }}
       >
         <View
           style={{

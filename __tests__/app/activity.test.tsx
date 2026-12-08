@@ -1,5 +1,7 @@
 /// <reference types="jest" />
 import { fireEvent, render, screen } from '@testing-library/react-native';
+import { StyleSheet } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { useAppStore } from '../../src/store/app-store';
 
@@ -149,5 +151,63 @@ describe('ActivityScreen', () => {
     const alexOption = await screen.findByLabelText('Alex');
     await fireEvent.press(alexOption);
     expect(setSelectedMemberId).toHaveBeenCalledWith('m1');
+  });
+
+  // covers: AC-1, AC-6
+  it('renders transaction rows with plain style objects and >= 44pt touch targets', async () => {
+    jest.mocked(useSafeAreaInsets).mockReturnValue({ top: 44, bottom: 0, left: 0, right: 0 });
+    mockUseActivityFeed.mockReturnValue({
+      searchInput: '',
+      setSearchInput: jest.fn(),
+      filter: 'all',
+      setFilter: jest.fn(),
+      selectedMemberId: null,
+      setSelectedMemberId: jest.fn(),
+      members: [],
+      currencyCode: 'USD',
+      listItems: [
+        { kind: 'header', id: 'header-Today', label: 'Today' },
+        {
+          kind: 'row',
+          id: 'tx1',
+          transaction: {
+            id: 'tx1',
+            type: 'expense',
+            amountCents: 1200,
+            title: 'Coffee',
+            note: null,
+            occurredAtMs: Date.now(),
+            createdAtMs: Date.now(),
+            hasReceipt: false,
+            categoryId: 'c1',
+            loanId: null,
+            memberId: 'm1',
+            createdByMemberId: 'm1',
+            icon: '☕',
+            categoryOrLoanLabel: 'Dining',
+            memberDisplayName: 'Alex',
+            memberInitial: 'A',
+            memberColor: '#3B28CC',
+          },
+        },
+      ],
+      hasMore: false,
+      loadState: 'ready',
+      loadingMore: false,
+      refreshing: false,
+      error: null,
+      hasActiveFilters: false,
+      loadMore: jest.fn(),
+      refresh: jest.fn(),
+      retry: jest.fn(),
+      clearFilters: jest.fn(),
+    });
+
+    await render(<ActivityScreen />);
+
+    const row = screen.getByRole('button', { name: 'Coffee, -$12.00' });
+    expect(typeof row.props.style).not.toBe('function');
+    const rowStyle = StyleSheet.flatten(row.props.style) as Record<string, unknown>;
+    expect(Number(rowStyle.minHeight)).toBeGreaterThanOrEqual(44);
   });
 });

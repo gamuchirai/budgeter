@@ -6,9 +6,8 @@ import {
 } from '@gorhom/bottom-sheet';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Pressable, View } from 'react-native';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
-import { AppText, Chip, IconButton } from '@/components/ui';
+import { AppText, Chip, IconButton, useOverlayInsets } from '@/components/ui';
 import {
   formatPeriodMonthLabel,
   previousCalendarDate,
@@ -43,7 +42,7 @@ export function DatePickerSheet({
   onDismiss,
 }: DatePickerSheetProps) {
   const sheetRef = useRef<BottomSheetModal>(null);
-  const insets = useSafeAreaInsets();
+  const { topInset, bottomPadding } = useOverlayInsets();
   const [overrideMonth, setOverrideMonth] = useState<{
     readonly year: number;
     readonly month: number;
@@ -101,6 +100,7 @@ export function DatePickerSheet({
     <BottomSheetModal
       ref={sheetRef}
       stackBehavior="switch"
+      topInset={topInset}
       enableDynamicSizing
       enablePanDownToClose
       onDismiss={handleDismiss}
@@ -116,7 +116,7 @@ export function DatePickerSheet({
       <BottomSheetView
         style={{
           paddingHorizontal: 6,
-          paddingBottom: Math.max(insets.bottom, spacing.lg),
+          paddingBottom: bottomPadding,
           gap: spacing.md,
         }}
       >

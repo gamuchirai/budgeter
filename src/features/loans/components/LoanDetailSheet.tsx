@@ -1,7 +1,14 @@
 import { useState } from 'react';
 import { Modal, Pressable, ScrollView, View } from 'react-native';
 
-import { AppText, Badge, Button, Card, IconButton } from '@/components/ui';
+import {
+  AppText,
+  Badge,
+  Button,
+  Card,
+  IconButton,
+  useOverlayInsets,
+} from '@/components/ui';
 import { formatCurrencyCents } from '@/lib/currency';
 import type { LocalCalendarDate } from '@/lib/period';
 import { colors, radii, shadows, spacing } from '@/theme/tokens';
@@ -69,6 +76,7 @@ function LoanDetailContent({
   onClose,
 }: Omit<LoanDetailSheetProps, 'detail'> & { readonly detail: LoanDetailSnapshot }) {
   const [confirmingDelete, setConfirmingDelete] = useState(false);
+  const { topInset, bottomPadding } = useOverlayInsets();
 
   const { household, item, recentPayments } = detail;
   const {
@@ -98,7 +106,14 @@ function LoanDetailContent({
         : formatLoanDueDate(cycleDueDate, currentDate);
 
   return (
-    <View style={{ flex: 1, justifyContent: 'flex-end', backgroundColor: colors.scrim }}>
+    <View
+      style={{
+        flex: 1,
+        justifyContent: 'flex-end',
+        backgroundColor: colors.scrim,
+        paddingTop: topInset,
+      }}
+    >
       <Pressable
         style={{ flex: 1 }}
         accessibilityRole="button"
@@ -111,7 +126,7 @@ function LoanDetailContent({
           borderTopLeftRadius: radii.sheet,
           borderTopRightRadius: radii.sheet,
           paddingTop: spacing.md,
-          paddingBottom: spacing['2xl'],
+          paddingBottom: bottomPadding,
           paddingHorizontal: spacing.lg,
           maxHeight: '90%',
           gap: spacing.md,

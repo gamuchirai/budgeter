@@ -1,7 +1,20 @@
 import { useState } from 'react';
-import { Modal, Pressable, ScrollView, View } from 'react-native';
+import {
+  KeyboardAvoidingView,
+  Modal,
+  Platform,
+  Pressable,
+  ScrollView,
+  View,
+} from 'react-native';
 
-import { AppText, Button, Icon, TextInputField } from '@/components/ui';
+import {
+  AppText,
+  Button,
+  Icon,
+  TextInputField,
+  useOverlayInsets,
+} from '@/components/ui';
 import { type CategoryRow } from '@/db/schema';
 import { colors, radii, shadows, spacing } from '@/theme/tokens';
 
@@ -48,12 +61,21 @@ function BudgetFormContent({
 }: BudgetFormSheetProps) {
   const [selectedCategoryId, setSelectedCategoryId] = useState<string | null>(initialCategoryId);
   const [amountText, setAmountText] = useState(initialAmountText);
+  const { topInset, bottomPadding } = useOverlayInsets();
 
   const isJpy = (currencyCode || 'USD').trim().toUpperCase() === 'JPY';
   const lockedCategory = categories.find((cat) => cat.id === selectedCategoryId) ?? null;
 
   return (
-      <View style={{ flex: 1, justifyContent: 'flex-end', backgroundColor: colors.scrim }}>
+      <KeyboardAvoidingView
+        style={{
+          flex: 1,
+          justifyContent: 'flex-end',
+          backgroundColor: colors.scrim,
+          paddingTop: topInset,
+        }}
+        behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
+      >
         <Pressable
           style={{ flex: 1 }}
           accessibilityRole="button"
@@ -66,7 +88,7 @@ function BudgetFormContent({
             borderTopLeftRadius: radii.sheet,
             borderTopRightRadius: radii.sheet,
             paddingTop: spacing.md,
-            paddingBottom: spacing['2xl'],
+            paddingBottom: bottomPadding,
             paddingHorizontal: spacing.lg,
             maxHeight: '86%',
             gap: spacing.md,
@@ -248,7 +270,7 @@ function BudgetFormContent({
               style={{ flex: 1 }}
             />
           </View>
-        </View>
-      </View>
+          </View>
+        </KeyboardAvoidingView>
   );
 }
