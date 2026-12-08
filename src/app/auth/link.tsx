@@ -146,7 +146,7 @@ export default function MagicLinkScreen() {
       return;
     }
     if (status === 'ready') {
-      router.replace('/' as Href);
+      router.replace('/(tabs)' as Href);
       return;
     }
     if (

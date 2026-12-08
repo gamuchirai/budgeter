@@ -186,6 +186,48 @@ describe('household client Firestore transactions', () => {
     }
   });
 
+  // Regression: Hermes lacks globalThis.crypto.getRandomValues when no native polyfill is installed
+  it('generates valid invite codes and creates a household when globalThis.crypto is unavailable', async () => {
+    const { firestore } = createInMemoryFirestore();
+    const originalCryptoDescriptor = Object.getOwnPropertyDescriptor(globalThis, 'crypto');
+    Object.defineProperty(globalThis, 'crypto', {
+      value: undefined,
+      configurable: true,
+      writable: true,
+    });
+
+    try {
+      const code = generateInviteCode();
+      expect(code).toHaveLength(6);
+      for (const ch of code) {
+        expect(INVITE_CODE_ALPHABET).toContain(ch);
+      }
+
+      const created = await createHousehold(
+        {
+          name: 'Hearth Family',
+          baseCurrency: 'USD',
+          budgetResetDay: 1,
+          displayName: 'Alex',
+          avatarColor: '#3B28CC',
+        },
+        {
+          getUid: async () => 'uid-hermes',
+          getFirestore: async () => firestore,
+          generateId: () => 'hermes-id-1',
+          now: () => 1_700_000_000_000,
+        },
+      );
+      expect(created.ok).toBe(true);
+    } finally {
+      if (originalCryptoDescriptor) {
+        Object.defineProperty(globalThis, 'crypto', originalCryptoDescriptor);
+      } else {
+        delete (globalThis as { crypto?: unknown }).crypto;
+      }
+    }
+  });
+
   // covers: AC-9
   it('createHousehold validates input/auth and atomically writes household, admin, 11 categories, user, and invite', async () => {
     const { firestore, store } = createInMemoryFirestore();

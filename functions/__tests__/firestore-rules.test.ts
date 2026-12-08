@@ -298,4 +298,169 @@ describeWithEmulator('Firestore Security Rules: Spark-plan household transaction
     // Standalone delete of users/{uid} without soft-deleting member fails
     await assertFails(deleteDoc(doc(adminDb, 'users', 'uid-admin')));
   });
+
+  it('enforces joinRateLimits/{uid} monotonic increments, invite get blocking, and atomic delete on join', async () => {
+    const adminDb = testEnv.authenticatedContext('uid-admin').firestore();
+    const joinerDb = testEnv.authenticatedContext('uid-joiner').firestore();
+    const outsiderDb = testEnv.authenticatedContext('uid-outsider').firestore();
+
+    const householdId = '11111111-1111-4111-8111-111111111111';
+    const adminMemberId = '22222222-2222-4222-8222-222222222222';
+    const joinerMemberId = '33333333-3333-4333-8333-333333333333';
+    const code = 'ABCD23';
+    const nowMs = Date.now();
+
+    // Seed household + invite
+    await assertSucceeds(
+      runTransaction(adminDb, async (tx) => {
+        tx.set(doc(adminDb, 'households', householdId), {
+          id: householdId,
+          name: 'Hearth Family',
+          baseCurrency: 'USD',
+          budgetResetDay: 31,
+          inviteCode: code,
+          inviteCodeUpdatedAtMs: nowMs,
+          createdAtMs: nowMs,
+          updatedAtMs: nowMs,
+          deletedAtMs: null,
+          serverUpdatedAt: serverTimestamp(),
+          lastOutboxId: null,
+        });
+        tx.set(doc(adminDb, 'households', householdId, 'members', adminMemberId), {
+          id: adminMemberId,
+          householdId,
+          userId: 'uid-admin',
+          displayName: 'Alex',
+          avatarColor: '#3B28CC',
+          role: 'admin',
+          alert80PctEnabled: true,
+          billDueAlertsEnabled: true,
+          createdAtMs: nowMs,
+          updatedAtMs: nowMs,
+          deletedAtMs: null,
+          serverUpdatedAt: serverTimestamp(),
+          lastOutboxId: null,
+        });
+        tx.set(doc(adminDb, 'users', 'uid-admin'), {
+          householdId,
+          memberId: adminMemberId,
+          updatedAtMs: nowMs,
+          serverUpdatedAt: serverTimestamp(),
+          lastOutboxId: null,
+        });
+        tx.set(doc(adminDb, 'invites', code), {
+          householdId,
+          createdByUserId: 'uid-admin',
+          updatedAtMs: nowMs,
+          serverUpdatedAt: serverTimestamp(),
+          lastOutboxId: null,
+        });
+      }),
+    );
+
+    // Owner creates joinRateLimits/{uid} with failedAttempts = 1
+    await assertSucceeds(
+      setDoc(doc(joinerDb, 'joinRateLimits', 'uid-joiner'), {
+        failedAttempts: 1,
+        windowStartedAtMs: nowMs,
+        blockedUntilMs: null,
+        updatedAtMs: nowMs,
+      }),
+    );
+
+    // Non-owner cannot read or list joinRateLimits
+    await assertFails(getDoc(doc(outsiderDb, 'joinRateLimits', 'uid-joiner')));
+    await assertFails(getDocs(collection(outsiderDb, 'joinRateLimits')));
+
+    // Monotonic increments 2..4 succeed
+    for (let attempt = 2; attempt <= 4; attempt += 1) {
+      await assertSucceeds(
+        updateDoc(doc(joinerDb, 'joinRateLimits', 'uid-joiner'), {
+          failedAttempts: attempt,
+          windowStartedAtMs: nowMs,
+          blockedUntilMs: null,
+          updatedAtMs: nowMs + attempt,
+        }),
+      );
+    }
+
+    // Skipping a count fails
+    await assertFails(
+      updateDoc(doc(joinerDb, 'joinRateLimits', 'uid-joiner'), {
+        failedAttempts: 6,
+        windowStartedAtMs: nowMs,
+        blockedUntilMs: null,
+        updatedAtMs: nowMs + 6,
+      }),
+    );
+
+    // Attempt 5 sets blockedUntilMs in the future
+    await assertSucceeds(
+      updateDoc(doc(joinerDb, 'joinRateLimits', 'uid-joiner'), {
+        failedAttempts: 5,
+        windowStartedAtMs: nowMs,
+        blockedUntilMs: nowMs + 900_000,
+        updatedAtMs: nowMs + 5,
+      }),
+    );
+
+    // While blocked, invites/{code} get fails and resetting rate limit fails
+    await assertFails(getDoc(doc(joinerDb, 'invites', code)));
+    await assertFails(
+      updateDoc(doc(joinerDb, 'joinRateLimits', 'uid-joiner'), {
+        failedAttempts: 1,
+        windowStartedAtMs: nowMs + 10_000,
+        blockedUntilMs: null,
+        updatedAtMs: nowMs + 10_000,
+      }),
+    );
+
+    // Standalone delete of joinRateLimits/{uid} without joining fails
+    await assertFails(deleteDoc(doc(joinerDb, 'joinRateLimits', 'uid-joiner')));
+
+    // Atomic delete inside a valid join transaction succeeds for a non-blocked user
+    await assertSucceeds(
+      setDoc(doc(outsiderDb, 'joinRateLimits', 'uid-outsider'), {
+        failedAttempts: 1,
+        windowStartedAtMs: nowMs,
+        blockedUntilMs: null,
+        updatedAtMs: nowMs,
+      }),
+    );
+    const joinMs = nowMs + 1_000;
+    await assertSucceeds(
+      runTransaction(outsiderDb, async (tx) => {
+        const inviteSnap = await tx.get(doc(outsiderDb, 'invites', code));
+        expect(inviteSnap.exists()).toBe(true);
+        tx.update(doc(outsiderDb, 'invites', code), {
+          updatedAtMs: joinMs,
+          serverUpdatedAt: serverTimestamp(),
+          lastOutboxId: null,
+        });
+        tx.set(doc(outsiderDb, 'households', householdId, 'members', joinerMemberId), {
+          id: joinerMemberId,
+          householdId,
+          userId: 'uid-outsider',
+          displayName: 'Pat',
+          avatarColor: '#10B981',
+          role: 'member',
+          alert80PctEnabled: true,
+          billDueAlertsEnabled: true,
+          createdAtMs: joinMs,
+          updatedAtMs: joinMs,
+          deletedAtMs: null,
+          serverUpdatedAt: serverTimestamp(),
+          lastOutboxId: null,
+        });
+        tx.set(doc(outsiderDb, 'users', 'uid-outsider'), {
+          householdId,
+          memberId: joinerMemberId,
+          updatedAtMs: joinMs,
+          serverUpdatedAt: serverTimestamp(),
+          lastOutboxId: null,
+        });
+        tx.delete(doc(outsiderDb, 'joinRateLimits', 'uid-outsider'));
+      }),
+    );
+  });
 });

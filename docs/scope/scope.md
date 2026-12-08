@@ -72,12 +72,12 @@ Spec [0002](../specs/0002-design-system-ui-foundation/index.md) · code in `desi
 Allow family members to sign in without passwords, create a new household, or join an existing household using a 6 character invite code or deep link.
 **Done when:** a user can sign in, create or join a household, persist their session across restarts, and access only their household records.
 - [x] Design it (spec): `/architect authentication & household onboarding`
-- [ ] Build it: `/develop authentication & household onboarding`
+- [x] Build it: `/develop authentication & household onboarding`
   - [x] Local auth session table, migration, and sync revocation hook (AC-2, AC-4, AC-7, AC-10)
   - [x] Per UID join rate limiting in Cloud Functions and Firestore rules (AC-9)
   - [x] Auth service, typed `onCall` client, and auth store boot sequence (AC-1, AC-2, AC-4, AC-6, AC-8, AC-10)
   - [x] Firebase Hosting redirects, deep link routes, onboarding screens, and tests (AC-1 to AC-8, AC-10)
-  - [ ] Client side Firestore household transactions (`household-tx.ts`), `firestore.rules` emulator tests, and `useAuthStore` Spark plan migration (AC-1, AC-6, AC-8, AC-9)
+  - [x] Client side Firestore household transactions (`household-tx.ts`), `firestore.rules` emulator tests, and `useAuthStore` Spark plan migration (AC-1, AC-6, AC-8, AC-9)
 - [ ] Verify it: `/check verify authentication & household onboarding`
 - [x] Test it: `/test authentication & household onboarding`
 - [ ] Review it (fresh model): `/check review authentication & household onboarding`

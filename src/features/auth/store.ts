@@ -112,8 +112,8 @@ export const useAuthStore = create<AuthState>((set, get) => {
     const res = await syncEngine.bootstrap(householdId, uid);
     if (!res.ok) {
       const diag = diagnoseError(res.error.cause ?? res.error);
-      if (res.error.code === 'PERMISSION_DENIED') {
-        log.warn('Household bootstrap permission denied, routing to onboarding', {
+      if (res.error.code === 'PERMISSION_DENIED' && !res.error.cause) {
+        log.warn('Household bootstrap membership revoked, routing to onboarding', {
           householdId,
           category: diag.category,
           rawCode: diag.rawCode,
