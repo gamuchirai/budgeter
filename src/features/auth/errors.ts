@@ -13,6 +13,8 @@ export type AuthErrorCode =
   | 'not_found'
   | 'invalid_argument'
   | 'unauthenticated'
+  | 'permission_denied'
+  | 'failed_precondition'
   | 'config_error'
   | 'unknown';
 
@@ -128,40 +130,52 @@ export function mapGoogleSignInError(error: unknown): AuthError {
   return { code: 'unknown', message, cause: error };
 }
 
-/** Maps Cloud Functions `onCall` error status strings or HTTP codes to `AuthError`. */
-export function mapCallableErrorStatus(
-  statusOrCode: string | number,
-  message?: string,
+/** Maps Firestore transaction and rule errors to typed `AuthError` values. */
+export function mapFirestoreTxError(
+  error: unknown,
+  fallbackMessage = 'Request failed.',
 ): AuthError {
-  const normalized = String(statusOrCode).toUpperCase();
-  const text = message || 'Request failed.';
+  if (typeof error === 'object' && error !== null && 'code' in error && 'message' in error) {
+    const rawCode = String((error as { code: unknown }).code);
+    const msg = getErrorMessage(error, fallbackMessage);
+    const normalized = rawCode.toLowerCase().replace(/^firestore\//, '');
 
-  switch (normalized) {
-    case 'UNAUTHENTICATED':
-    case '401':
-      return { code: 'unauthenticated', message: text };
-    case 'ALREADY_EXISTS':
-    case 'ALREADY-EXISTS':
-    case '409':
-      return { code: 'already_exists', message: text };
-    case 'NOT_FOUND':
-    case 'NOT-FOUND':
-    case '404':
-      return { code: 'not_found', message: text };
-    case 'RESOURCE_EXHAUSTED':
-    case 'RESOURCE-EXHAUSTED':
-    case '429':
-      return { code: 'rate_limited', message: text };
-    case 'INVALID_ARGUMENT':
-    case 'INVALID-ARGUMENT':
-    case '400':
-      return { code: 'invalid_argument', message: text };
-    case 'UNAVAILABLE':
-    case 'DEADLINE_EXCEEDED':
-    case '503':
-    case '504':
-      return { code: 'network_error', message: text };
-    default:
-      return { code: 'unknown', message: text };
+    switch (normalized) {
+      case 'unauthenticated':
+        return { code: 'unauthenticated', message: msg, cause: error };
+      case 'permission-denied':
+      case 'permission_denied':
+        return { code: 'permission_denied', message: msg, cause: error };
+      case 'already-exists':
+      case 'already_exists':
+        return { code: 'already_exists', message: msg, cause: error };
+      case 'not-found':
+      case 'not_found':
+        return { code: 'not_found', message: msg, cause: error };
+      case 'invalid-argument':
+      case 'invalid_argument':
+        return { code: 'invalid_argument', message: msg, cause: error };
+      case 'failed-precondition':
+      case 'failed_precondition':
+        return { code: 'failed_precondition', message: msg, cause: error };
+      case 'resource-exhausted':
+      case 'rate_limited':
+        return { code: 'rate_limited', message: msg, cause: error };
+      case 'unavailable':
+      case 'deadline-exceeded':
+      case 'aborted':
+      case 'network_error':
+        return { code: 'network_error', message: msg, cause: error };
+      case 'config_error':
+        return { code: 'config_error', message: msg, cause: error };
+      default:
+        return { code: 'unknown', message: msg, cause: error };
+    }
   }
+
+  return {
+    code: 'unknown',
+    message: getErrorMessage(error, fallbackMessage),
+    cause: error,
+  };
 }
