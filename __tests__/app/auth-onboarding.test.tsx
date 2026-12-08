@@ -1,10 +1,10 @@
 /// <reference types="jest" />
-import { fireEvent, render, screen, waitFor } from '@testing-library/react-native';
+import { fireEvent, render, screen, userEvent, waitFor } from '@testing-library/react-native';
 import { Share } from 'react-native';
 
 const mockReplace = jest.fn();
 const mockPush = jest.fn();
-let mockSearchParams: { code?: string } = {};
+let mockSearchParams: Record<string, string | string[] | undefined> = {};
 let mockLinkingUrl: string | null = null;
 
 jest.mock('expo-router', () => ({
@@ -144,6 +144,42 @@ describe('Auth & Onboarding UI screens', () => {
     expect(mockStoreState.wipeAndSignOut).toHaveBeenCalledTimes(1);
   });
 
+  it('OnboardingScreen renders loading card while status is initializing', async () => {
+    mockStoreState.status = 'initializing';
+    await render(<OnboardingScreen />);
+
+    expect(screen.getByText('Setting up your household')).toBeOnTheScreen();
+    expect(screen.queryByRole('button', { name: 'Create Household' })).toBeNull();
+  });
+
+  it('OnboardingScreen validates empty household name and submits Join Household flow', async () => {
+    const user = userEvent.setup();
+    mockStoreState.status = 'needs_onboarding';
+    mockStoreState.createHousehold.mockClear();
+    mockStoreState.joinHousehold.mockClear();
+
+    await render(<OnboardingScreen />);
+
+    await user.press(screen.getByRole('button', { name: 'Create Household' }));
+    expect(screen.getByText('Please enter a household name.')).toBeOnTheScreen();
+    expect(mockStoreState.createHousehold).not.toHaveBeenCalled();
+
+    await user.press(screen.getByRole('tab', { name: 'Join Household' }));
+    await user.type(screen.getByLabelText('6-character invite code'), '12');
+    await user.press(screen.getByRole('button', { name: 'Join Household' }));
+    expect(screen.getByText('Enter a valid 6-character invite code.')).toBeOnTheScreen();
+    expect(mockStoreState.joinHousehold).not.toHaveBeenCalled();
+
+    await user.clear(screen.getByLabelText('6-character invite code'));
+    await user.type(screen.getByLabelText('6-character invite code'), 'abcd23');
+    await user.press(screen.getByRole('button', { name: 'Join Household' }));
+    expect(mockStoreState.joinHousehold).toHaveBeenCalledWith({
+      inviteCode: 'ABCD23',
+      displayName: 'Alex',
+      avatarColor: '#3B28CC',
+    });
+  });
+
   it('MagicLinkScreen prompts for email on cross-device missing_email error', async () => {
     mockLinkingUrl = 'https://hearth.example.com/auth/link?oobCode=abc';
     mockStoreState.completeMagicLink
@@ -167,6 +203,180 @@ describe('Auth & Onboarding UI screens', () => {
         mockLinkingUrl,
         'alex@example.com',
       );
+    });
+  });
+
+  it('MagicLinkScreen navigates to onboarding or home once verification succeeds', async () => {
+    // covers: AC-2
+    mockLinkingUrl = 'https://hearth.example.com/auth/link?oobCode=abc';
+    mockStoreState.completeMagicLink.mockImplementationOnce(async () => {
+      mockStoreState.status = 'needs_onboarding';
+      return { ok: true, value: undefined };
+    });
+
+    const { rerender } = await render(<MagicLinkScreen />);
+    await waitFor(() => {
+      expect(mockStoreState.completeMagicLink).toHaveBeenCalledWith(mockLinkingUrl);
+    });
+    await rerender(<MagicLinkScreen />);
+    await waitFor(() => {
+      expect(mockReplace).toHaveBeenCalledWith('/(onboarding)');
+    });
+  });
+
+  it('MagicLinkScreen navigates to home when verification succeeds for an existing ready user', async () => {
+    // covers: AC-2
+    mockLinkingUrl = 'https://hearth.example.com/auth/link?oobCode=ready123';
+    mockStoreState.completeMagicLink.mockImplementationOnce(async () => {
+      mockStoreState.status = 'ready';
+      return { ok: true, value: undefined };
+    });
+
+    const { rerender } = await render(<MagicLinkScreen />);
+    await waitFor(() => {
+      expect(mockStoreState.completeMagicLink).toHaveBeenCalledWith(mockLinkingUrl);
+    });
+    await rerender(<MagicLinkScreen />);
+    await waitFor(() => {
+      expect(mockReplace).toHaveBeenCalledWith('/');
+    });
+  });
+
+  it('MagicLinkScreen navigates to onboarding after cross-device email confirmation succeeds', async () => {
+    // covers: AC-2
+    const user = userEvent.setup();
+    mockLinkingUrl = 'https://hearth.example.com/auth/link?oobCode=cross123';
+    mockStoreState.completeMagicLink
+      .mockResolvedValueOnce({
+        ok: false,
+        error: { code: 'missing_email', message: 'Enter email' },
+      } as never)
+      .mockImplementationOnce(async () => {
+        mockStoreState.status = 'needs_onboarding';
+        return { ok: true, value: undefined };
+      });
+
+    const { rerender } = await render(<MagicLinkScreen />);
+    const emailInput = await screen.findByLabelText('Email address');
+    await user.type(emailInput, 'alex@example.com');
+    await user.press(screen.getByText('Complete Sign In'));
+
+    await rerender(<MagicLinkScreen />);
+    await waitFor(() => {
+      expect(mockReplace).toHaveBeenCalledWith('/(onboarding)');
+    });
+  });
+
+  it('MagicLinkScreen shows error and navigates back to sign-in when link is invalid', async () => {
+    // covers: AC-2
+    const user = userEvent.setup();
+    mockLinkingUrl = 'https://hearth.example.com/auth/link?oobCode=expired';
+    mockStoreState.completeMagicLink.mockResolvedValueOnce({
+      ok: false,
+      error: { code: 'expired_link', message: 'This sign-in link has expired.' },
+    } as never);
+
+    await render(<MagicLinkScreen />);
+    const errorText = await screen.findByText('This sign-in link has expired.');
+    expect(errorText.props.accessibilityLiveRegion).toBe('assertive');
+
+    await user.press(screen.getByText('Back to Sign In'));
+    expect(mockReplace).toHaveBeenCalledWith('/(auth)/sign-in');
+  });
+
+  it('MagicLinkScreen waits for auth initialization before verifying the incoming link', async () => {
+    // covers: AC-2
+    mockStoreState.status = 'initializing';
+    mockLinkingUrl = 'https://hearth.example.com/auth/link?oobCode=wait123';
+    mockStoreState.completeMagicLink.mockClear();
+
+    const { rerender } = await render(<MagicLinkScreen />);
+    expect(mockStoreState.completeMagicLink).not.toHaveBeenCalled();
+
+    mockStoreState.status = 'signed_out';
+    await rerender(<MagicLinkScreen />);
+    await waitFor(() => {
+      expect(mockStoreState.completeMagicLink).toHaveBeenCalledWith(mockLinkingUrl);
+    });
+  });
+
+  it('MagicLinkScreen completes sign-in from route search params when Linking URL is null on warm start', async () => {
+    mockLinkingUrl = null;
+    mockSearchParams = {
+      apiKey: 'test-api-key',
+      mode: 'signIn',
+      oobCode: 'warm-oob-123',
+      lang: 'en',
+    };
+    mockStoreState.completeMagicLink.mockClear();
+    mockStoreState.completeMagicLink.mockImplementationOnce(async () => {
+      mockStoreState.status = 'needs_onboarding';
+      return { ok: true, value: undefined };
+    });
+
+    const { rerender } = await render(<MagicLinkScreen />);
+    await waitFor(() => {
+      expect(mockStoreState.completeMagicLink).toHaveBeenCalledWith(
+        'https://hearth.example.com/auth/link?apiKey=test-api-key&mode=signIn&oobCode=warm-oob-123&lang=en',
+      );
+    });
+
+    await rerender(<MagicLinkScreen />);
+    await waitFor(() => {
+      expect(mockReplace).toHaveBeenCalledWith('/(onboarding)');
+    });
+  });
+
+  it('MagicLinkScreen shows error and Back to Sign In when opened without a link or oobCode', async () => {
+    const user = userEvent.setup();
+    mockLinkingUrl = null;
+    mockSearchParams = {};
+    mockStoreState.completeMagicLink.mockClear();
+
+    await render(<MagicLinkScreen />);
+    const errorText = await screen.findByText(
+      "We couldn't find your sign-in link details. Please open the link from your email again.",
+    );
+    expect(errorText).toBeOnTheScreen();
+    expect(mockStoreState.completeMagicLink).not.toHaveBeenCalled();
+
+    await user.press(screen.getByText('Back to Sign In'));
+    expect(mockReplace).toHaveBeenCalledWith('/(auth)/sign-in');
+  });
+
+  it('MagicLinkScreen recovers with an error message if completeMagicLink rejects unexpectedly', async () => {
+    mockLinkingUrl = 'https://hearth.example.com/auth/link?oobCode=boom';
+    mockStoreState.completeMagicLink.mockRejectedValueOnce(new Error('Unexpected failure'));
+
+    await render(<MagicLinkScreen />);
+    const errorText = await screen.findByText('Unexpected failure');
+    expect(errorText).toBeOnTheScreen();
+    expect(screen.getByText('Back to Sign In')).toBeOnTheScreen();
+  });
+
+  it('MagicLinkScreen ignores a dev-client launch URL and uses route params instead', async () => {
+    mockLinkingUrl =
+      'exp+hearth://expo-development-client/?url=http%3A%2F%2F192.168.1.5%3A8081';
+    mockSearchParams = {
+      mode: 'signIn',
+      oobCode: 'dev-client-oob-456',
+    };
+    mockStoreState.completeMagicLink.mockClear();
+    mockStoreState.completeMagicLink.mockImplementationOnce(async () => {
+      mockStoreState.status = 'ready';
+      return { ok: true, value: undefined };
+    });
+
+    const { rerender } = await render(<MagicLinkScreen />);
+    await waitFor(() => {
+      expect(mockStoreState.completeMagicLink).toHaveBeenCalledWith(
+        'https://hearth.example.com/auth/link?mode=signIn&oobCode=dev-client-oob-456',
+      );
+    });
+
+    await rerender(<MagicLinkScreen />);
+    await waitFor(() => {
+      expect(mockReplace).toHaveBeenCalledWith('/');
     });
   });
 

@@ -12,6 +12,7 @@ import {
 import { GoogleSignin } from '@react-native-google-signin/google-signin';
 import { Platform } from 'react-native';
 import { configureGoogleSignIn, ensureAuthReady } from '../../lib/firebase';
+import { createLogger, diagnoseError } from '../../lib/logger';
 import { ok, type Result } from '../../lib/result';
 import {
   authErr,
@@ -24,6 +25,17 @@ import {
   getAuthSessionState,
   setPendingMagicLink,
 } from './session-repository';
+
+const log = createLogger('auth');
+
+const EXPECTED_OPERATIONAL_CODES = new Set([
+  'rate_limited',
+  'network_error',
+  'invalid_email',
+  'expired_link',
+  'invalid_link',
+  'play_services_unavailable',
+]);
 
 export const MAGIC_LINK_RESEND_COOLDOWN_MS = 60_000;
 const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
@@ -92,11 +104,26 @@ export async function signInWithGoogle(): Promise<
     return ok(userCredential.user);
   } catch (error) {
     const mapped = mapGoogleSignInError(error);
-    if (mapped.code !== 'unknown') {
-      return authErr(mapped.code, mapped.message, error);
+    const finalMapped = mapped.code !== 'unknown' ? mapped : mapFirebaseAuthError(error);
+    const diag = diagnoseError(error);
+    if (finalMapped.code === 'cancelled') {
+      log.state('Google Sign-In cancelled');
+    } else if (EXPECTED_OPERATIONAL_CODES.has(finalMapped.code)) {
+      log.warn('Google Sign-In failed', {
+        mappedCode: finalMapped.code,
+        category: diag.category,
+        rawCode: diag.rawCode,
+        diagnosis: diag.diagnosis,
+      });
+    } else {
+      log.error('Google Sign-In failed', error, {
+        mappedCode: finalMapped.code,
+        category: diag.category,
+        rawCode: diag.rawCode,
+        diagnosis: diag.diagnosis,
+      });
     }
-    const fbMapped = mapFirebaseAuthError(error);
-    return authErr(fbMapped.code, fbMapped.message, error);
+    return authErr(finalMapped.code, finalMapped.message, error);
   }
 }
 
@@ -142,6 +169,18 @@ export async function requestEmailMagicLink(
     return ok({ email, sentAtMs: nowMs });
   } catch (error) {
     const mapped = mapFirebaseAuthError(error);
+    const diag = diagnoseError(error);
+    const meta = {
+      mappedCode: mapped.code,
+      category: diag.category,
+      rawCode: diag.rawCode,
+      diagnosis: diag.diagnosis,
+    };
+    if (EXPECTED_OPERATIONAL_CODES.has(mapped.code)) {
+      log.warn('sendSignInLinkToEmail failed', meta);
+    } else {
+      log.error('sendSignInLinkToEmail failed', error, meta);
+    }
     return authErr(mapped.code, mapped.message, error);
   }
 }
@@ -183,6 +222,19 @@ export async function completeEmailMagicLink(
     return ok(userCredential.user);
   } catch (error) {
     const mapped = mapFirebaseAuthError(error);
+    const diag = diagnoseError(error);
+    const meta = {
+      mappedCode: mapped.code,
+      category: diag.category,
+      rawCode: diag.rawCode,
+      diagnosis: diag.diagnosis,
+      url,
+    };
+    if (EXPECTED_OPERATIONAL_CODES.has(mapped.code)) {
+      log.warn('signInWithEmailLink failed', meta);
+    } else {
+      log.error('signInWithEmailLink failed', error, meta);
+    }
     return authErr(mapped.code, mapped.message, error);
   }
 }

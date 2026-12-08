@@ -1,4 +1,7 @@
 import { create } from 'zustand';
+import { createLogger } from '@/lib/logger';
+
+const log = createLogger('ui');
 
 export type QuickAddStubContext = 'default' | 'loan_banner';
 export type QuickAddMode = 'expense' | 'income' | 'loan_payment';
@@ -102,11 +105,13 @@ export const useAppStore = create<AppUiState>((set) => ({
     set({
       activeDetailTransactionId: null,
     }),
-  showToast: (message) =>
+  showToast: (message) => {
+    log.feedback('Toast shown', { message });
     set((state) => ({
       toastMessage: message,
       toastRevision: state.toastRevision + 1,
-    })),
+    }));
+  },
   clearToast: () =>
     set({
       toastMessage: null,

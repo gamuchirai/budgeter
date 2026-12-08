@@ -8,6 +8,7 @@ import { db } from '@/db/client';
 import { authSessionState } from '@/db/schema';
 import { useAuthStore } from '@/features/auth/store';
 import { syncEngine } from '@/features/sync/engine';
+import { createLogger } from '@/lib/logger';
 import { toLocalCalendarDate, type LocalCalendarDate } from '@/lib/period';
 import { type StorageError } from '@/lib/result';
 import { useAppStore } from '@/store/app-store';
@@ -27,6 +28,8 @@ import {
   type LoanDetailSnapshot,
   type LoansDashboardSnapshot,
 } from './queries';
+
+const log = createLogger('loans');
 
 export type LoansLoadState = 'loading' | 'ready' | 'error';
 
@@ -191,6 +194,7 @@ export function useLoansDashboard(): UseLoansDashboardResult {
   }, []);
 
   const openCreateForm = useCallback(() => {
+    log.action('Open create loan form');
     setFormError(null);
     setModalState({ type: 'form', mode: 'create', loanId: null });
   }, []);
@@ -200,6 +204,7 @@ export function useLoansDashboard(): UseLoansDashboardResult {
       if (!queryState.snapshot) {
         return;
       }
+      log.action('Open loan detail', { loanId });
       const checkRes = getLoanDetailSnapshot({
         householdId: queryState.snapshot.household.id,
         loanId,
@@ -207,10 +212,12 @@ export function useLoansDashboard(): UseLoansDashboardResult {
         limit: 1,
       });
       if (!checkRes.ok) {
+        log.warn('Load loan detail failed', { loanId, code: checkRes.error.code });
         showToast(checkRes.error.message);
         return;
       }
       if (!checkRes.value) {
+        log.warn('Loan detail target not found', { loanId });
         showToast('This loan was already deleted');
         bumpDataRevision();
         return;
@@ -221,6 +228,7 @@ export function useLoansDashboard(): UseLoansDashboardResult {
   );
 
   const openEditFromDetail = useCallback((loanId: string) => {
+    log.action('Open edit loan form', { loanId });
     setFormError(null);
     // Single discriminated state closes LoanDetailSheet before presenting LoanFormModal
     setModalState({ type: 'closed' });
@@ -229,6 +237,7 @@ export function useLoansDashboard(): UseLoansDashboardResult {
 
   const openLogPayment = useCallback(
     (loanId?: string | null) => {
+      log.action('Log loan payment pressed', { loanId: loanId ?? null });
       setModalState({ type: 'closed' });
       openQuickAddLoan(loanId ?? null);
     },
@@ -242,20 +251,24 @@ export function useLoansDashboard(): UseLoansDashboardResult {
 
   const saveLoan = useCallback(
     (input: LoanFormSubmission): boolean => {
+      log.action('Save loan pressed', { isEditing: Boolean(input.loanId) });
       const household = queryState.snapshot?.household;
       if (!household) {
+        log.feedback('Showing save loan error: no active household', { level: 'error' });
         setFormError('No active household found.');
         return false;
       }
 
       const trimmedName = input.name.trim();
       if (trimmedName.length === 0 || trimmedName.length > 60) {
+        log.feedback('Showing loan name validation error', { level: 'warn' });
         setFormError('Loan name must be 1 to 60 characters.');
         return false;
       }
 
       const trimmedLender = input.lender.trim();
       if (trimmedLender.length > 120) {
+        log.feedback('Showing loan lender validation error', { level: 'warn' });
         setFormError('Lender must be 120 characters or fewer.');
         return false;
       }
@@ -265,6 +278,10 @@ export function useLoansDashboard(): UseLoansDashboardResult {
         household.baseCurrency,
       );
       if (!principalRes.ok) {
+        log.feedback('Showing loan principal validation error', {
+          level: 'warn',
+          message: principalRes.error,
+        });
         setFormError(principalRes.error);
         return false;
       }
@@ -274,12 +291,20 @@ export function useLoansDashboard(): UseLoansDashboardResult {
         household.baseCurrency,
       );
       if (!minPayRes.ok) {
+        log.feedback('Showing loan minimum payment validation error', {
+          level: 'warn',
+          message: minPayRes.error,
+        });
         setFormError(minPayRes.error);
         return false;
       }
 
       const aprRes = parseAprPercentToBps(input.aprText);
       if (!aprRes.ok) {
+        log.feedback('Showing loan APR validation error', {
+          level: 'warn',
+          message: aprRes.error,
+        });
         setFormError(aprRes.error);
         return false;
       }
@@ -302,16 +327,22 @@ export function useLoansDashboard(): UseLoansDashboardResult {
         });
 
         if (!res.ok) {
+          log.warn('Save loan failed', { code: res.error.code, loanId: input.loanId ?? null });
           if (res.error.code === 'NOT_FOUND') {
             setModalState({ type: 'closed' });
             bumpDataRevision();
             showToast('This loan was already deleted');
             return false;
           }
+          log.feedback('Showing save loan error', { level: 'error', message: res.error.message });
           setFormError(res.error.message);
           return false;
         }
 
+        log.action(input.loanId ? 'Loan updated' : 'Loan created', {
+          loanId: res.value.id,
+          amountCents: principalRes.value,
+        });
         setModalState({ type: 'closed' });
         showToast(input.loanId ? 'Loan updated' : 'Loan added');
         return true;
@@ -329,6 +360,7 @@ export function useLoansDashboard(): UseLoansDashboardResult {
         return false;
       }
 
+      log.action('Delete loan pressed', { loanId });
       setIsSubmitting(true);
       try {
         const res = deleteLoanAndRefresh({
@@ -338,6 +370,7 @@ export function useLoansDashboard(): UseLoansDashboardResult {
         });
 
         if (!res.ok) {
+          log.warn('Delete loan failed', { loanId, code: res.error.code });
           if (res.error.code === 'NOT_FOUND') {
             setModalState({ type: 'closed' });
             bumpDataRevision();
@@ -348,6 +381,7 @@ export function useLoansDashboard(): UseLoansDashboardResult {
           return false;
         }
 
+        log.action('Loan deleted', { loanId });
         setModalState({ type: 'closed' });
         showToast('Loan deleted');
         return true;

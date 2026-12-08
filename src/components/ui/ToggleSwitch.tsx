@@ -1,4 +1,4 @@
-import { useEffect } from 'react';
+import { useEffect, useState } from 'react';
 import { Pressable, type StyleProp, type ViewStyle } from 'react-native';
 import Animated, {
   interpolateColor,
@@ -62,6 +62,8 @@ export function ToggleSwitch({
     ],
   }));
 
+  const [pressed, setPressed] = useState(false);
+
   return (
     <Pressable
       accessibilityRole="switch"
@@ -69,7 +71,9 @@ export function ToggleSwitch({
       accessibilityState={{ checked: value, disabled }}
       disabled={disabled}
       onPress={() => onValueChange(!value)}
-      style={({ pressed }) => [
+      onPressIn={() => setPressed(true)}
+      onPressOut={() => setPressed(false)}
+      style={[
         {
           minHeight: 48,
           flexDirection: 'row',

@@ -14,7 +14,10 @@ import {
 } from '@/components/ui';
 import { MAGIC_LINK_RESEND_COOLDOWN_MS } from '@/features/auth/auth-service';
 import { useAuthStore } from '@/features/auth/store';
+import { createLogger } from '@/lib/logger';
 import { colors, spacing } from '@/theme/tokens';
+
+const log = createLogger('auth');
 
 export default function SignInScreen() {
   const signInWithGoogle = useAuthStore((s) => s.signInWithGoogle);
@@ -41,22 +44,35 @@ export default function SignInScreen() {
   }, [cooldownRemainingSec]);
 
   async function handleGoogleSignIn() {
+    log.action('Continue with Google pressed', { hasPendingInvite: Boolean(pendingInviteCode) });
     setLocalError(null);
     clearError();
     const res = await signInWithGoogle();
     if (!res.ok && res.error.code !== 'cancelled') {
+      log.feedback('Showing Google sign-in error', {
+        level: 'error',
+        code: res.error.code,
+        message: res.error.message,
+      });
       setLocalError(res.error.message);
     }
   }
 
   async function handleSendMagicLink(targetEmail: string) {
+    log.action('Send magic link pressed', { email: targetEmail, isResend: Boolean(waitingEmail) });
     setLocalError(null);
     clearError();
     const res = await sendMagicLink(targetEmail);
     if (!res.ok) {
+      log.feedback('Showing magic link error', {
+        level: 'error',
+        code: res.error.code,
+        message: res.error.message,
+      });
       setLocalError(res.error.message);
       return;
     }
+    log.feedback('Magic link waiting view shown', { email: res.value.email });
     setWaitingEmail(res.value.email);
     setCooldownRemainingSec(Math.ceil(MAGIC_LINK_RESEND_COOLDOWN_MS / 1000));
     setToastMessage(`Sign-in link sent to ${res.value.email}`);
@@ -137,6 +153,7 @@ export default function SignInScreen() {
               variant="text"
               disabled={isBusy}
               onPress={() => {
+                log.action('Use a different email pressed');
                 setWaitingEmail(null);
                 setCooldownRemainingSec(0);
                 setLocalError(null);

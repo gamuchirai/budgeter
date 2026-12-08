@@ -14,6 +14,7 @@ import { AppText, Avatar, Badge, Button, Card, Icon, IconButton } from '@/compon
 import { syncEngine } from '@/features/sync/engine';
 import { useSyncStore } from '@/features/sync/store';
 import { formatCurrencyCents } from '@/lib/currency';
+import { createLogger } from '@/lib/logger';
 import { formatShortCalendarDate, toLocalCalendarDate } from '@/lib/period';
 import { useAppStore } from '@/store/app-store';
 import { colors, radii, shadows, spacing } from '@/theme/tokens';
@@ -21,6 +22,8 @@ import { resolveActiveHouseholdContext } from '../context';
 import { formatActivityDayHeader } from '../date-labels';
 import { getTransactionDetail } from '../queries';
 import { softDeleteTransaction } from '../repository';
+
+const log = createLogger('transactions');
 
 function readCurrentUid(): string | null {
   try {
@@ -85,13 +88,19 @@ export function TransactionDetailSheet() {
       return;
     }
     if (queryState.status === 'not_found') {
+      log.warn('Transaction detail target not found', {
+        transactionId: activeDetailTransactionId,
+      });
       closeTransactionDetail();
       bumpDataRevision();
       showToast('This transaction was already deleted');
       return;
     }
+    log.action('TransactionDetailSheet opened', {
+      transactionId: activeDetailTransactionId,
+    });
     sheetRef.current?.present();
-  }, [queryState.status, closeTransactionDetail, bumpDataRevision, showToast]);
+  }, [queryState.status, activeDetailTransactionId, closeTransactionDetail, bumpDataRevision, showToast]);
 
   const handleDismiss = useCallback(() => {
     setConfirmingDelete(false);
@@ -114,12 +123,17 @@ export function TransactionDetailSheet() {
   const handleEdit = useCallback(() => {
     if (!detail || detail.type === 'loan_payment') return;
     const txId = detail.id;
+    log.action('Edit transaction pressed', { transactionId: txId, type: detail.type });
     closeTransactionDetail();
     openQuickAddEdit(txId);
   }, [detail, closeTransactionDetail, openQuickAddEdit]);
 
   const handleConfirmDelete = useCallback(() => {
     if (!detail || deleting) return;
+    log.action('Confirm delete transaction pressed', {
+      transactionId: detail.id,
+      type: detail.type,
+    });
     setDeleting(true);
     try {
       const res = softDeleteTransaction({
@@ -128,6 +142,10 @@ export function TransactionDetailSheet() {
       });
 
       if (!res.ok) {
+        log.warn('Delete transaction failed', {
+          transactionId: detail.id,
+          code: res.error.code,
+        });
         if (res.error.code === 'NOT_FOUND') {
           closeTransactionDetail();
           bumpDataRevision();
@@ -138,6 +156,7 @@ export function TransactionDetailSheet() {
         return;
       }
 
+      log.action('Transaction deleted', { transactionId: detail.id });
       bumpDataRevision();
       useSyncStore.getState().refreshCountsFromDb();
       if (readCurrentUid()) {

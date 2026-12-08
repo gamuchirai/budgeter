@@ -14,11 +14,14 @@ import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { AppText, Button, Card, Icon, Screen, Toast } from '@/components/ui';
 import { wipeLocalData } from '@/db/client';
 import { useAuthStore } from '@/features/auth/store';
+import { createLogger } from '@/lib/logger';
 import { useAppStore } from '@/store/app-store';
 import { ThemeFontProvider } from '@/theme/font-context';
 import { colors, spacing } from '@/theme/tokens';
 
 export const FONT_LOAD_TIMEOUT_MS = 2000;
+
+const log = createLogger('navigation');
 
 SplashScreen.preventAutoHideAsync();
 
@@ -34,6 +37,8 @@ export default function RootLayout() {
 
   const [timedOut, setTimedOut] = useState(false);
   const splashHiddenRef = useRef(false);
+  const prevAuthStatusRef = useRef<string | null>(null);
+  const prevSegmentsKeyRef = useRef<string | null>(null);
 
   const router = useRouter();
   const segments = useSegments() as string[];
@@ -67,6 +72,27 @@ export default function RootLayout() {
   }, [fontsLoaded, fontError, timedOut]);
 
   useEffect(() => {
+    const segmentsKey = segments.join('/');
+    if (prevSegmentsKeyRef.current !== segmentsKey) {
+      log.state('Route segments changed', {
+        from: prevSegmentsKeyRef.current,
+        to: segmentsKey || '(root)',
+        authStatus,
+      });
+      prevSegmentsKeyRef.current = segmentsKey;
+    }
+
+    if (prevAuthStatusRef.current !== authStatus) {
+      log.state('Auth status changed in RootLayout', {
+        from: prevAuthStatusRef.current,
+        to: authStatus,
+        segments,
+      });
+      prevAuthStatusRef.current = authStatus;
+    }
+  }, [authStatus, segments]);
+
+  useEffect(() => {
     if (authStatus === 'initializing' || authStatus === 'db_error') {
       return;
     }
@@ -84,6 +110,7 @@ export default function RootLayout() {
 
     if (authStatus === 'signed_out') {
       if (rootSegment !== '(auth)') {
+        log.state('Navigating to sign-in route', { authStatus, from: segments });
         router.replace('/(auth)/sign-in' as Href);
       }
       return;
@@ -96,6 +123,7 @@ export default function RootLayout() {
       authStatus === 'bootstrap_error'
     ) {
       if (rootSegment !== '(onboarding)') {
+        log.state('Navigating to onboarding route', { authStatus, from: segments });
         router.replace('/(onboarding)' as Href);
       }
       return;
@@ -103,6 +131,7 @@ export default function RootLayout() {
 
     if (authStatus === 'ready') {
       if (rootSegment === '(auth)' || rootSegment === '(onboarding)') {
+        log.state('Navigating to home route', { authStatus, from: segments });
         router.replace('/');
       }
     }
@@ -134,6 +163,7 @@ export default function RootLayout() {
                   label="Retry"
                   variant="primary"
                   onPress={() => {
+                    log.action('Retry local storage pressed');
                     void initializeAuth();
                   }}
                 />
@@ -141,6 +171,7 @@ export default function RootLayout() {
                   label="Wipe Local Storage"
                   variant="secondary"
                   onPress={() => {
+                    log.action('Wipe local storage pressed');
                     void wipeLocalData().then(() => initializeAuth());
                   }}
                 />

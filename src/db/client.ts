@@ -3,7 +3,10 @@ import { migrate } from 'drizzle-orm/expo-sqlite/migrator';
 import { openDatabaseSync, type SQLiteDatabase } from 'expo-sqlite';
 import migrations from '../../drizzle/migrations';
 import { ok, storageErr, type Result, type StorageError } from '../lib/result';
+import { createLogger } from '../lib/logger';
 import * as schema from './schema';
+
+const log = createLogger('db');
 
 const DATABASE_NAME = 'hearth.db';
 
@@ -42,11 +45,13 @@ export async function initializeDatabase(
   }
 
   const runInit = async (): Promise<Result<void, StorageError>> => {
+    const startedAtMs = Date.now();
     try {
       targetSqlite.execSync('PRAGMA journal_mode = WAL;');
       targetSqlite.execSync('PRAGMA foreign_keys = OFF;');
     } catch (cause) {
       const message = cause instanceof Error ? cause.message : 'Failed to configure SQLite PRAGMA';
+      log.error('SQLite PRAGMA setup failed', cause, { durationMs: Date.now() - startedAtMs });
       return storageErr('SQLITE_ERROR', message, cause);
     }
 
@@ -54,9 +59,11 @@ export async function initializeDatabase(
       await migrate(targetDb, migrations);
     } catch (cause) {
       const message = cause instanceof Error ? cause.message : 'Failed to run SQLite migrations';
+      log.error('SQLite migration failed', cause, { durationMs: Date.now() - startedAtMs });
       return storageErr('MIGRATION_ERROR', message, cause);
     }
 
+    log.debug('Database initialized', { durationMs: Date.now() - startedAtMs });
     return ok(undefined);
   };
 
@@ -78,6 +85,7 @@ export async function initializeDatabase(
  * Atomically truncates all 11 SQLite tables inside a single transaction.
  */
 export function truncateAllTables(targetDb: HearthDatabase = db): Result<void, StorageError> {
+  const startedAtMs = Date.now();
   try {
     targetDb.transaction((tx) => {
       tx.delete(schema.receipts).run();
@@ -92,9 +100,11 @@ export function truncateAllTables(targetDb: HearthDatabase = db): Result<void, S
       tx.delete(schema.authSessionState).run();
       tx.delete(schema.budgetAlertDismissals).run();
     });
+    log.debug('Truncated all SQLite tables', { durationMs: Date.now() - startedAtMs });
     return ok(undefined);
   } catch (cause) {
     const message = cause instanceof Error ? cause.message : 'Failed to truncate SQLite tables';
+    log.error('Failed to truncate SQLite tables', cause, { durationMs: Date.now() - startedAtMs });
     return storageErr('SQLITE_ERROR', message, cause);
   }
 }
@@ -107,13 +117,19 @@ export function truncateAllTables(targetDb: HearthDatabase = db): Result<void, S
 export async function wipeLocalData(
   targetDb: HearthDatabase = db,
 ): Promise<Result<void, StorageError>> {
+  const startedAtMs = Date.now();
   try {
     if (wipeFenceHandler && targetDb === db) {
       await wipeFenceHandler();
     }
-    return truncateAllTables(targetDb);
+    const res = truncateAllTables(targetDb);
+    if (res.ok) {
+      log.debug('Wiped local SQLite data', { durationMs: Date.now() - startedAtMs });
+    }
+    return res;
   } catch (cause) {
     const message = cause instanceof Error ? cause.message : 'Failed to wipe local data';
+    log.error('Failed to wipe local data', cause, { durationMs: Date.now() - startedAtMs });
     return storageErr('SQLITE_ERROR', message, cause);
   }
 }

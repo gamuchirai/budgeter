@@ -10,7 +10,8 @@ import {
   type CreateHouseholdRequest,
   type JoinHouseholdByCodeRequest,
 } from '../../lib/functions-client';
-import { ok, type Result, type StorageError } from '../../lib/result';
+import { err, ok, type Result, type StorageError } from '../../lib/result';
+import { createLogger, diagnoseError } from '../../lib/logger';
 import { getHousehold } from '../households/repository';
 import { getActiveMemberByUserId } from '../members/repository';
 import { syncEngine } from '../sync/engine';
@@ -85,6 +86,8 @@ let authUnsubscribe: (() => void) | null = null;
 let revocationUnsubscribe: (() => void) | null = null;
 let isSigningOut = false;
 
+const log = createLogger('auth');
+
 function hasCompleteLocalBootstrap(): boolean {
   try {
     const row = db
@@ -105,9 +108,17 @@ export const useAuthStore = create<AuthState>((set, get) => {
     memberId: string | null,
   ): Promise<void> {
     set({ status: 'bootstrapping', householdId, memberId, error: null });
+    log.state('Household bootstrap started', { householdId });
     const res = await syncEngine.bootstrap(householdId, uid);
     if (!res.ok) {
+      const diag = diagnoseError(res.error.cause ?? res.error);
       if (res.error.code === 'PERMISSION_DENIED') {
+        log.warn('Household bootstrap permission denied, routing to onboarding', {
+          householdId,
+          category: diag.category,
+          rawCode: diag.rawCode,
+          diagnosis: diag.diagnosis,
+        });
         setLastSignedInUid(uid);
         set({
           status: 'needs_onboarding',
@@ -117,11 +128,19 @@ export const useAuthStore = create<AuthState>((set, get) => {
         });
         return;
       }
+      log.error('Household bootstrap failed', res.error.cause ?? res.error, {
+        householdId,
+        code: res.error.code,
+        category: diag.category,
+        rawCode: diag.rawCode,
+        diagnosis: diag.diagnosis,
+      });
       set({ status: 'bootstrap_error', error: res.error });
       return;
     }
 
     await syncEngine.startListeners(householdId, uid);
+    log.state('Auth status resolved', { status: 'ready', householdId });
     set({ status: 'ready', householdId, memberId, error: null });
   }
 
@@ -138,6 +157,7 @@ export const useAuthStore = create<AuthState>((set, get) => {
       session?.lastSignedInUid != null && session.lastSignedInUid !== user.uid;
 
     if (uidMismatch) {
+      log.state('UID mismatch detected, wiping local data');
       await wipeLocalData();
       if (preservedInvite && INVITE_CODE_REGEX.test(preservedInvite)) {
         setPendingInviteCode(preservedInvite, preservedInviteAt);
@@ -162,8 +182,10 @@ export const useAuthStore = create<AuthState>((set, get) => {
       const member = memberRes.ok ? memberRes.value : null;
       const householdRes = member ? getHousehold(member.householdId) : null;
       const household = householdRes?.ok ? householdRes.value : null;
+      const bootstrapComplete = hasCompleteLocalBootstrap();
 
-      if (member && household && hasCompleteLocalBootstrap()) {
+      if (member && household && bootstrapComplete) {
+        log.state('Auth offline fast path ready', { householdId: household.id });
         set({
           status: 'ready',
           householdId: household.id,
@@ -175,12 +197,27 @@ export const useAuthStore = create<AuthState>((set, get) => {
         void syncEngine.pullAndFlush(household.id, user.uid);
         return;
       }
+
+      log.debug('Offline fast path skipped, querying Firestore', {
+        hasMember: Boolean(member),
+        hasHousehold: Boolean(household),
+        bootstrapComplete,
+      });
+    } else {
+      log.debug('Offline fast path bypassed, querying Firestore', {
+        allowOfflineFastPath: options.allowOfflineFastPath,
+        uidMismatch,
+        hasMatchingLastUid: session?.lastSignedInUid === user.uid,
+      });
     }
 
+    let step: 'init_firestore' | 'read_user_doc' | 'bootstrap_sync' = 'init_firestore';
     try {
       const gateway = await createFirestoreSyncGateway();
+      step = 'read_user_doc';
       const lookup = await gateway.getUserLookup(user.uid);
       if (!lookup) {
+        log.state('Auth status resolved', { status: 'needs_onboarding' });
         set({
           status: 'needs_onboarding',
           householdId: null,
@@ -189,12 +226,24 @@ export const useAuthStore = create<AuthState>((set, get) => {
         });
         return;
       }
+      step = 'bootstrap_sync';
       await bootstrapAndEnterReady(lookup.householdId, user.uid, lookup.memberId);
     } catch (cause) {
+      const diag = diagnoseError(cause);
       const message =
         cause instanceof Error
           ? cause.message
-          : 'Unable to check your household status. Please try again.';
+          : typeof cause === 'object' && cause !== null && 'message' in cause
+            ? String((cause as { message: unknown }).message)
+            : 'Unable to check your household status. Please try again.';
+      log.error('Household lookup failed during auth resolution', cause, {
+        step,
+        category: diag.category,
+        rawCode: diag.rawCode,
+        diagnosis: diag.diagnosis,
+        useEmulator: process.env.EXPO_PUBLIC_USE_FIREBASE_EMULATOR === 'true',
+        emulatorHostOverride: process.env.EXPO_PUBLIC_FIREBASE_EMULATOR_HOST?.trim() || null,
+      });
       set({
         status: 'bootstrap_error',
         error: { code: 'network_error', message, cause },
@@ -206,22 +255,28 @@ export const useAuthStore = create<AuthState>((set, get) => {
     ...INITIAL_STATE,
 
     async initialize(): Promise<void> {
+      log.state('Auth initialize started');
       set({ status: 'initializing', error: null });
 
       const dbRes = await initializeDatabase();
       if (!dbRes.ok) {
+        log.error('Database initialization failed', dbRes.error, { code: dbRes.error.code });
         set({ status: 'db_error', error: dbRes.error });
         return;
       }
 
       const authRes = await ensureAuthReady();
       if (!authRes.ok) {
+        log.error('Firebase auth initialization failed', authRes.error, {
+          code: authRes.error.code,
+        });
         set({ status: 'bootstrap_error', error: authRes.error });
         return;
       }
 
       if (!revocationUnsubscribe) {
-        revocationUnsubscribe = syncEngine.onMembershipRevoked(() => {
+        revocationUnsubscribe = syncEngine.onMembershipRevoked((householdId) => {
+          log.warn('Household membership revoked', { householdId });
           const currentUid = get().uid;
           if (currentUid) {
             setLastSignedInUid(currentUid);
@@ -243,6 +298,7 @@ export const useAuthStore = create<AuthState>((set, get) => {
           if (nextUser === null && !isSigningOut) {
             const currentStatus = get().status;
             if (currentStatus !== 'initializing' && currentStatus !== 'signed_out') {
+              log.state('Firebase auth user signed out remotely', { previousStatus: currentStatus });
               void get().wipeAndSignOut();
             }
           }
@@ -257,6 +313,10 @@ export const useAuthStore = create<AuthState>((set, get) => {
 
       const currentUser = authRes.value.currentUser;
       if (!currentUser) {
+        log.state('Auth status resolved', {
+          status: 'signed_out',
+          hasPendingInvite: Boolean(pendingInviteCode),
+        });
         set({
           ...INITIAL_STATE,
           status: 'signed_out',
@@ -272,9 +332,15 @@ export const useAuthStore = create<AuthState>((set, get) => {
       set({ isBusy: true, error: null });
       const res = await signInWithGoogle();
       if (!res.ok) {
+        if (res.error.code === 'cancelled') {
+          log.state('Google sign-in cancelled by user');
+        } else {
+          log.warn('Google sign-in failed', { code: res.error.code });
+        }
         set({ isBusy: false, error: res.error.code === 'cancelled' ? null : res.error });
         return res;
       }
+      log.state('Google sign-in succeeded');
       await resolveAuthenticatedUser(res.value, { allowOfflineFastPath: false });
       set({ isBusy: false });
       return ok(undefined);
@@ -285,30 +351,51 @@ export const useAuthStore = create<AuthState>((set, get) => {
     ): Promise<Result<{ email: string; sentAtMs: number }, AuthError>> {
       set({ isBusy: true, error: null });
       const res = await requestEmailMagicLink(email);
+      if (!res.ok) {
+        log.warn('Magic link request failed', { code: res.error.code });
+      } else {
+        log.state('Magic link sent', { email: res.value.email });
+      }
       set({ isBusy: false, error: res.ok ? null : res.error });
       return res;
     },
 
     async completeMagicLink(url: string, email?: string): Promise<Result<void, AuthError>> {
       set({ isBusy: true, error: null });
-      const res = await completeEmailMagicLink(url, email);
-      if (!res.ok) {
-        set({ isBusy: false, error: res.error });
-        return res;
+      try {
+        const res = await completeEmailMagicLink(url, email);
+        if (!res.ok) {
+          log.warn('Magic link completion failed', { code: res.error.code, url });
+          set({ isBusy: false, error: res.error });
+          return res;
+        }
+        log.state('Magic link verified', { email: res.value.email ?? email });
+        await resolveAuthenticatedUser(res.value, { allowOfflineFastPath: false });
+        set({ isBusy: false });
+        return ok(undefined);
+      } catch (cause) {
+        const message =
+          cause instanceof Error ? cause.message : 'Unable to complete sign-in. Please try again.';
+        const authError: AuthError = { code: 'unknown', message, cause };
+        log.error('Magic link completion threw unexpectedly', cause, { url });
+        set({ isBusy: false, error: authError });
+        return err(authError);
       }
-      await resolveAuthenticatedUser(res.value, { allowOfflineFastPath: false });
-      set({ isBusy: false });
-      return ok(undefined);
     },
 
     async createHousehold(input: CreateHouseholdRequest): Promise<Result<void, AuthError>> {
       set({ isBusy: true, error: null });
       const res = await createHouseholdCallable(input);
       if (!res.ok) {
+        log.warn('Create household failed', { code: res.error.code });
         set({ isBusy: false, error: res.error });
         return res;
       }
       clearPendingInviteCode();
+      log.state('Household created, invite ready', {
+        householdId: res.value.householdId,
+        inviteCode: res.value.inviteCode,
+      });
       set({
         isBusy: false,
         status: 'invite_created',
@@ -328,6 +415,7 @@ export const useAuthStore = create<AuthState>((set, get) => {
           code: 'unauthenticated',
           message: 'Please sign in before joining a household.',
         };
+        log.warn('Join household rejected: unauthenticated');
         set({ error: errResult });
         return { ok: false, error: errResult };
       }
@@ -335,10 +423,12 @@ export const useAuthStore = create<AuthState>((set, get) => {
       set({ isBusy: true, error: null });
       const res = await joinHouseholdByCodeCallable(input);
       if (!res.ok) {
+        log.warn('Join household failed', { code: res.error.code, inviteCode: input.inviteCode });
         set({ isBusy: false, error: res.error });
         return res;
       }
       clearPendingInviteCode();
+      log.state('Joined household', { householdId: res.value.householdId });
       set({
         isBusy: false,
         pendingInviteCode: null,
@@ -359,19 +449,27 @@ export const useAuthStore = create<AuthState>((set, get) => {
 
     async retryBootstrap(): Promise<void> {
       const { householdId, uid, memberId } = get();
-      if (householdId && uid) {
-        await bootstrapAndEnterReady(householdId, uid, memberId);
-        return;
+      log.state('Retrying household bootstrap', { householdId });
+      set({ isBusy: true, error: null });
+      try {
+        if (householdId && uid) {
+          await bootstrapAndEnterReady(householdId, uid, memberId);
+          return;
+        }
+        await get().initialize();
+      } finally {
+        set({ isBusy: false });
       }
-      await get().initialize();
     },
 
     setPendingInvite(code: string): void {
       const normalized = code.trim().toUpperCase();
       if (!INVITE_CODE_REGEX.test(normalized)) {
+        log.warn('Ignored invalid invite code', { inviteCode: code });
         return;
       }
       setPendingInviteCode(normalized, Date.now());
+      log.state('Pending invite code saved', { inviteCode: normalized });
       set({ pendingInviteCode: normalized });
     },
 
@@ -388,6 +486,7 @@ export const useAuthStore = create<AuthState>((set, get) => {
         return;
       }
       isSigningOut = true;
+      log.state('Wiping local data and signing out');
       try {
         set({ isBusy: true });
         await signOutAll();

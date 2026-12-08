@@ -1,3 +1,4 @@
+import { useState } from 'react';
 import { Pressable, View, type StyleProp, type ViewStyle } from 'react-native';
 
 import { AppText } from './AppText';
@@ -120,6 +121,8 @@ export function AvatarStack({
     </View>
   );
 
+  const [pressed, setPressed] = useState(false);
+
   if (!onPress) {
     return <View style={style}>{content}</View>;
   }
@@ -129,7 +132,9 @@ export function AvatarStack({
       accessibilityRole="button"
       accessibilityLabel={accessibilityLabel}
       onPress={onPress}
-      style={({ pressed }) => [
+      onPressIn={() => setPressed(true)}
+      onPressOut={() => setPressed(false)}
+      style={[
         {
           minWidth: spacing.minTouch,
           minHeight: spacing.minTouch,

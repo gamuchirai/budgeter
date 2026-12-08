@@ -14,7 +14,10 @@ import {
 } from '@/components/ui';
 import { getAuthLinkOrigin } from '@/features/auth/auth-service';
 import { INVITE_CODE_REGEX, useAuthStore } from '@/features/auth/store';
+import { createLogger } from '@/lib/logger';
 import { avatarPalette, colors, radii, spacing } from '@/theme/tokens';
+
+const log = createLogger('onboarding');
 
 const CURATED_CURRENCIES = [
   'USD',
@@ -67,7 +70,7 @@ export default function OnboardingScreen() {
   const inviteCode = inviteCodeDraft ?? pendingInviteCode ?? '';
   const displayName = displayNameDraft ?? deriveDefaultDisplayName(authDisplayName, email);
 
-  if (status === 'bootstrapping') {
+  if (status === 'initializing' || status === 'bootstrapping') {
     return (
       <Screen contentContainerStyle={{ flex: 1, justifyContent: 'center' }}>
         <Card>
@@ -103,6 +106,7 @@ export default function OnboardingScreen() {
               variant="primary"
               loading={isBusy}
               onPress={() => {
+                log.action('Retry Sync pressed on bootstrap_error screen');
                 void retryBootstrap();
               }}
             />
@@ -111,6 +115,7 @@ export default function OnboardingScreen() {
               variant="secondary"
               disabled={isBusy}
               onPress={() => {
+                log.action('Sign Out pressed on bootstrap_error screen');
                 void wipeAndSignOut();
               }}
             />
@@ -124,6 +129,7 @@ export default function OnboardingScreen() {
     const shareUrl = `${getAuthLinkOrigin()}/join/${createdInviteCode}`;
 
     async function handleShareInvite() {
+      log.action('Share Invite Link pressed', { inviteCode: createdInviteCode });
       await Share.share({
         message: `Join our family on Hearth! Use invite code ${createdInviteCode} or open ${shareUrl}`,
       });
@@ -169,6 +175,7 @@ export default function OnboardingScreen() {
               label="Continue to Hearth"
               variant="secondary"
               onPress={() => {
+                log.action('Continue to Hearth pressed');
                 void continueAfterInvite();
               }}
             />
@@ -179,15 +186,24 @@ export default function OnboardingScreen() {
   }
 
   async function handleCreateHousehold() {
+    log.action('Create Household submitted', { baseCurrency, budgetResetDay });
     setLocalError(null);
     clearError();
     const trimmedName = householdName.trim();
     const trimmedDisplay = displayName.trim();
     if (!trimmedName) {
+      log.feedback('Showing create household validation error', {
+        level: 'warn',
+        field: 'householdName',
+      });
       setLocalError('Please enter a household name.');
       return;
     }
     if (!trimmedDisplay) {
+      log.feedback('Showing create household validation error', {
+        level: 'warn',
+        field: 'displayName',
+      });
       setLocalError('Please enter your display name.');
       return;
     }
@@ -199,20 +215,34 @@ export default function OnboardingScreen() {
       avatarColor,
     });
     if (!res.ok) {
+      log.feedback('Showing create household error', {
+        level: 'error',
+        code: res.error.code,
+        message: res.error.message,
+      });
       setLocalError(res.error.message);
     }
   }
 
   async function handleJoinHousehold() {
+    const normalizedCode = inviteCode.trim().toUpperCase();
+    log.action('Join Household submitted', { inviteCode: normalizedCode });
     setLocalError(null);
     clearError();
-    const normalizedCode = inviteCode.trim().toUpperCase();
     const trimmedDisplay = displayName.trim();
     if (!INVITE_CODE_REGEX.test(normalizedCode)) {
+      log.feedback('Showing join household validation error', {
+        level: 'warn',
+        field: 'inviteCode',
+      });
       setLocalError('Enter a valid 6-character invite code.');
       return;
     }
     if (!trimmedDisplay) {
+      log.feedback('Showing join household validation error', {
+        level: 'warn',
+        field: 'displayName',
+      });
       setLocalError('Please enter your display name.');
       return;
     }
@@ -222,6 +252,11 @@ export default function OnboardingScreen() {
       avatarColor,
     });
     if (!res.ok) {
+      log.feedback('Showing join household error', {
+        level: 'error',
+        code: res.error.code,
+        message: res.error.message,
+      });
       setLocalError(res.error.message);
     }
   }
@@ -240,6 +275,7 @@ export default function OnboardingScreen() {
       <SegmentedControl
         value={mode}
         onChange={(next) => {
+          log.action('Onboarding mode switched', { mode: next });
           setModeOverride(next);
           setLocalError(null);
           clearError();
@@ -403,6 +439,7 @@ export default function OnboardingScreen() {
         variant="text"
         disabled={isBusy}
         onPress={() => {
+          log.action('Sign Out pressed on onboarding screen');
           void wipeAndSignOut();
         }}
       />

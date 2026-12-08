@@ -101,12 +101,10 @@ describe('Hearth UI Primitives', () => {
       );
 
       const saveBtn = screen.getByRole('button', { name: 'Save Expense' });
-      const saveStyle = flattenStyle(
-        typeof saveBtn.props.style === 'function'
-          ? saveBtn.props.style({ pressed: false })
-          : saveBtn.props.style
-      );
+      expect(typeof saveBtn.props.style).not.toBe('function');
+      const saveStyle = flattenStyle(saveBtn.props.style);
       expect(saveStyle.minHeight).toBeGreaterThanOrEqual(spacing.minTouch);
+      expect(saveStyle.backgroundColor).toBe(colors.brand);
       expect(saveStyle.boxShadow).toBe(shadows.primaryCta);
 
       await fireEvent.press(saveBtn);
@@ -121,14 +119,80 @@ describe('Hearth UI Primitives', () => {
       expect(onPress).toHaveBeenCalledTimes(1);
 
       const fabBtn = screen.getByRole('button', { name: 'Quick add' });
-      const fabStyle = flattenStyle(
-        typeof fabBtn.props.style === 'function'
-          ? fabBtn.props.style({ pressed: false })
-          : fabBtn.props.style
-      );
+      expect(typeof fabBtn.props.style).not.toBe('function');
+      const fabStyle = flattenStyle(fabBtn.props.style);
       expect(fabStyle.width).toBe(60);
       expect(fabStyle.height).toBe(60);
+      expect(fabStyle.backgroundColor).toBe(colors.brand);
       expect(fabStyle.boxShadow).toBe(shadows.fab);
+    });
+
+    it('uses plain style objects or arrays on all pressable primitives for native css-interop compatibility', async () => {
+      const onAvatarPress = jest.fn();
+
+      await render(
+        <>
+          <Chip label="Groceries" selected onPress={() => {}} />
+          <SegmentedControl
+            options={[
+              { key: 'create', label: 'Create' },
+              { key: 'join', label: 'Join' },
+            ]}
+            value="create"
+            onChange={() => {}}
+          />
+          <ToggleSwitch label="Alerts" value onValueChange={() => {}} />
+          <AvatarStack
+            items={[{ initial: 'A', color: colors.brand }]}
+            onPress={onAvatarPress}
+            accessibilityLabel="Alex avatar"
+          />
+        </>
+      );
+
+      const chip = screen.getByRole('button', { name: 'Groceries' });
+      expect(typeof chip.props.style).not.toBe('function');
+      expect(flattenStyle(chip.props.style).backgroundColor).toBe(colors.brand);
+
+      const createTab = screen.getByRole('tab', { name: 'Create' });
+      expect(typeof createTab.props.style).not.toBe('function');
+      expect(flattenStyle(createTab.props.style).backgroundColor).toBe(colors.bgCard);
+
+      const toggle = screen.getByRole('switch', { name: 'Alerts' });
+      expect(typeof toggle.props.style).not.toBe('function');
+
+      const avatarBtn = screen.getByRole('button', { name: 'Alex avatar' });
+      expect(typeof avatarBtn.props.style).not.toBe('function');
+      await fireEvent.press(avatarBtn);
+      expect(onAvatarPress).toHaveBeenCalledTimes(1);
+    });
+
+    it('keeps transform as a valid array across pressIn and pressOut so Fabric diff never passes null to processTransform', async () => {
+      const { diff } = require('react-native/Libraries/ReactNative/ReactFabricPublicInstance/ReactNativeAttributePayload');
+      const processTransform = require('react-native/Libraries/StyleSheet/processTransform').default;
+      const validAttributes = { style: { transform: { process: processTransform } } };
+
+      await render(
+        <>
+          <Button variant="primary" label="Continue with Google" onPress={() => {}} />
+          <Chip label="Groceries" onPress={() => {}} />
+          <IconButton variant="ghost" icon="close" accessibilityLabel="Close" onPress={() => {}} />
+        </>
+      );
+
+      for (const name of ['Continue with Google', 'Groceries', 'Close']) {
+        const el = screen.getByRole('button', { name });
+        const initialStyle = flattenStyle(el.props.style);
+
+        await fireEvent(el, 'pressIn');
+        const pressedStyle = flattenStyle(screen.getByRole('button', { name }).props.style);
+        expect(() => diff({ style: initialStyle }, { style: pressedStyle }, validAttributes)).not.toThrow();
+
+        await fireEvent(screen.getByRole('button', { name }), 'pressOut');
+        const releasedStyle = flattenStyle(screen.getByRole('button', { name }).props.style);
+        expect(() => diff({ style: pressedStyle }, { style: releasedStyle }, validAttributes)).not.toThrow();
+        expect(Array.isArray(releasedStyle.transform)).toBe(true);
+      }
     });
   });
 

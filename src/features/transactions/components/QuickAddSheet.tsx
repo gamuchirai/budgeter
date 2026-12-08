@@ -31,6 +31,7 @@ import { formatCentsForInput } from '@/features/loans/form-parsers';
 import { getLoansDashboardSnapshot, type LoanCardItem } from '@/features/loans/queries';
 import { syncEngine } from '@/features/sync/engine';
 import { useSyncStore } from '@/features/sync/store';
+import { createLogger } from '@/lib/logger';
 import { toLocalCalendarDate, type LocalCalendarDate } from '@/lib/period';
 import { useAppStore, type QuickAddMode } from '@/store/app-store';
 import { useThemeFont } from '@/theme/font-context';
@@ -50,6 +51,8 @@ import {
 import { getLatestCategoryForType, getTransactionDetail } from '../queries';
 import { createTransaction, updateTransaction } from '../repository';
 import { DatePickerSheet } from './DatePickerSheet';
+
+const log = createLogger('transactions');
 
 const KEYPAD_ROWS_DECIMAL: readonly (readonly KeypadKey[])[] = [
   ['1', '2', '3'],
@@ -332,13 +335,20 @@ export function QuickAddSheet() {
       return;
     }
     if (initialData.status === 'not_found') {
+      log.warn('QuickAdd target transaction not found', {
+        transactionId: quickAddEditingTransactionId,
+      });
       closeQuickAdd();
       bumpDataRevision();
       showToast('This transaction was already deleted');
       return;
     }
+    log.action('QuickAddSheet opened', {
+      mode: initialData.mode,
+      isEditing: Boolean(quickAddEditingTransactionId),
+    });
     sheetRef.current?.present();
-  }, [initialData.status, closeQuickAdd, bumpDataRevision, showToast]);
+  }, [initialData.status, initialData.mode, quickAddEditingTransactionId, closeQuickAdd, bumpDataRevision, showToast]);
 
   const handleDismiss = useCallback(() => {
     setIsDatePickerOpen(false);
@@ -370,6 +380,7 @@ export function QuickAddSheet() {
       if (nextMode === mode) return;
 
       const prevMode = mode;
+      log.action('QuickAdd mode changed', { from: prevMode, to: nextMode });
       setMode(nextMode);
 
       if (nextMode === 'loan_payment') {
@@ -464,12 +475,17 @@ export function QuickAddSheet() {
       return;
     }
 
+    log.action('QuickAdd save pressed', {
+      mode,
+      isEditing: Boolean(quickAddEditingTransactionId),
+    });
     submitLockRef.current = true;
     setSubmitting(true);
 
     try {
       const amountCents = parseRawInputToMinorUnits(rawInput, decimals);
       if (amountCents <= 0) {
+        log.feedback('QuickAdd validation failed: missing amount', { level: 'warn', mode });
         showToast('Enter an amount first');
         return;
       }
@@ -483,6 +499,7 @@ export function QuickAddSheet() {
       if (mode === 'loan_payment') {
         const selectedLoan = unpaidLoans.find((item) => item.loan.id === selectedLoanId);
         if (!selectedLoan) {
+          log.feedback('QuickAdd validation failed: no active loan selected', { level: 'warn' });
           showToast('Add an active loan in Loans first');
           return;
         }
@@ -499,6 +516,10 @@ export function QuickAddSheet() {
         });
 
         if (!loanPayRes.ok) {
+          log.warn('Loan payment save failed', {
+            code: loanPayRes.error.code,
+            loanId: selectedLoan.loan.id,
+          });
           if (loanPayRes.error.code === 'NOT_FOUND') {
             closeQuickAdd();
             bumpDataRevision();
@@ -509,6 +530,11 @@ export function QuickAddSheet() {
           return;
         }
 
+        log.action('Loan payment saved', {
+          loanId: selectedLoan.loan.id,
+          amountCents,
+          isExtraPrincipal,
+        });
         closeQuickAdd();
         showToast('Payment logged');
         return;
@@ -516,6 +542,7 @@ export function QuickAddSheet() {
 
       const selectedCategory = modeCategories.find((c) => c.id === selectedCategoryId);
       if (!selectedCategory) {
+        log.feedback('QuickAdd validation failed: missing category', { level: 'warn', mode });
         showToast('Select a category first');
         return;
       }
@@ -550,6 +577,10 @@ export function QuickAddSheet() {
           });
 
       if (!mutationRes.ok) {
+        log.warn('Transaction save failed', {
+          code: mutationRes.error.code,
+          isEditing: Boolean(quickAddEditingTransactionId),
+        });
         if (mutationRes.error.code === 'NOT_FOUND' && quickAddEditingTransactionId) {
           closeQuickAdd();
           bumpDataRevision();
@@ -560,6 +591,13 @@ export function QuickAddSheet() {
         return;
       }
 
+      log.action(quickAddEditingTransactionId ? 'Transaction updated' : 'Transaction created', {
+        transactionId: mutationRes.value.id,
+        mode,
+        amountCents,
+        categoryId: selectedCategory.id,
+        note: resolvedNote,
+      });
       bumpDataRevision();
       useSyncStore.getState().refreshCountsFromDb();
       if (readCurrentUid()) {

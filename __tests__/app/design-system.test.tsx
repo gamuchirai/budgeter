@@ -1,5 +1,5 @@
 /// <reference types="jest" />
-import { render, screen } from '@testing-library/react-native';
+import { fireEvent, render, screen } from '@testing-library/react-native';
 import type { ReactNode } from 'react';
 
 const mockRedirect = jest.fn((_props: { href: string }) => null);
@@ -37,10 +37,16 @@ jest.mock('../../src/db/client', () => ({
   },
 }));
 
+let mockSyncStatus = 'idle';
+const mockPullAndFlush = jest.fn(async (_householdId: string, _uid: string) => ({
+  ok: true as const,
+  value: undefined,
+}));
+
 jest.mock('../../src/features/sync/store', () => ({
   useSyncStore: (selector: (s: Record<string, unknown>) => unknown) =>
     selector({
-      syncStatus: 'idle',
+      syncStatus: mockSyncStatus,
       pendingCount: 0,
       failedCount: 0,
       lastSyncedAtMs: null,
@@ -48,9 +54,16 @@ jest.mock('../../src/features/sync/store', () => ({
     }),
 }));
 
+jest.mock('../../src/features/sync/engine', () => ({
+  syncEngine: {
+    pullAndFlush: (householdId: string, uid: string) => mockPullAndFlush(householdId, uid),
+  },
+}));
+
 jest.mock('../../src/features/auth/store', () => ({
   useAuthStore: (selector: (s: Record<string, unknown>) => unknown) =>
     selector({
+      uid: 'u1',
       wipeAndSignOut: jest.fn(),
     }),
 }));
@@ -63,6 +76,8 @@ describe('Design system showcase route gating', () => {
   const originalDev = globalRecord.__DEV__;
 
   afterEach(() => {
+    mockSyncStatus = 'idle';
+    mockPullAndFlush.mockClear();
     Object.defineProperty(globalThis, '__DEV__', {
       value: originalDev,
       writable: true,
@@ -106,5 +121,22 @@ describe('Design system showcase route gating', () => {
 
     await render(<FamilyHubModal />);
     expect(screen.queryByText('UI Showcase')).toBeNull();
+  });
+
+  it('hides Retry Sync in FamilyHubModal when sync is idle with no pending or failed items', async () => {
+    mockSyncStatus = 'idle';
+    await render(<FamilyHubModal />);
+
+    expect(screen.queryByRole('button', { name: 'Retry Sync' })).toBeNull();
+  });
+
+  it('shows and triggers Retry Sync in FamilyHubModal when sync is paused', async () => {
+    mockSyncStatus = 'paused_auth';
+    await render(<FamilyHubModal />);
+
+    const retryBtn = screen.getByRole('button', { name: 'Retry Sync' });
+    expect(retryBtn).toBeOnTheScreen();
+    await fireEvent.press(retryBtn);
+    expect(mockPullAndFlush).toHaveBeenCalledWith('h1', 'u1');
   });
 });

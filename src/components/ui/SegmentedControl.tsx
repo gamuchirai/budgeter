@@ -1,3 +1,4 @@
+import { useState } from 'react';
 import { Pressable, View, type StyleProp, type ViewStyle } from 'react-native';
 
 import { AppText } from './AppText';
@@ -22,6 +23,8 @@ export function SegmentedControl<T extends string>({
   onChange,
   style,
 }: SegmentedControlProps<T>) {
+  const [pressedKey, setPressedKey] = useState<T | null>(null);
+
   return (
     <View
       accessibilityRole="tablist"
@@ -37,6 +40,7 @@ export function SegmentedControl<T extends string>({
     >
       {options.map((option) => {
         const selected = option.key === value;
+        const pressed = pressedKey === option.key;
 
         return (
           <Pressable
@@ -45,19 +49,19 @@ export function SegmentedControl<T extends string>({
             accessibilityLabel={option.label}
             accessibilityState={{ selected }}
             onPress={() => onChange(option.key)}
-            style={({ pressed }) => [
-              {
-                flex: 1,
-                minHeight: spacing.minTouch,
-                borderRadius: radii.full,
-                alignItems: 'center',
-                justifyContent: 'center',
-                paddingHorizontal: spacing.sm,
-                backgroundColor: selected ? colors.bgCard : 'transparent',
-                boxShadow: selected ? shadows.segmentedActive : undefined,
-                opacity: pressed && !selected ? 0.75 : 1,
-              },
-            ]}
+            onPressIn={() => setPressedKey(option.key)}
+            onPressOut={() => setPressedKey((prev) => (prev === option.key ? null : prev))}
+            style={{
+              flex: 1,
+              minHeight: spacing.minTouch,
+              borderRadius: radii.full,
+              alignItems: 'center',
+              justifyContent: 'center',
+              paddingHorizontal: spacing.sm,
+              backgroundColor: selected ? colors.bgCard : 'transparent',
+              boxShadow: selected ? shadows.segmentedActive : undefined,
+              opacity: pressed && !selected ? 0.75 : 1,
+            }}
           >
             <AppText
               variant="body"

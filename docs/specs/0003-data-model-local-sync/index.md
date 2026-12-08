@@ -1,11 +1,11 @@
 # 0003. Data model and local sync
 
-**Date**: 2026-12-06
+**Date**: 2026-12-07
 **Status**: In Progress
 
 ## Summary
 
-Hearth stores all household money records on your phone in a local SQLite database so logging expenses stays fast and works without a connection. Every local save writes both the record and a matching outbox entry together, then syncs quietly with Firebase Firestore across family devices using last write wins conflict rules and soft delete timestamps. Sensitive receipt text and local photo paths stay only on the device that scanned them, while Cloud Functions and Firestore Security Rules keep every family isolated to its own household.
+Hearth stores all household money records on your phone in a local SQLite database so logging expenses stays fast and works without a connection. Every local save writes both the record and a matching outbox entry together, then syncs quietly with Firebase Firestore across family devices using last write wins conflict rules and soft delete timestamps. Sensitive receipt text and local photo paths stay only on the device that scanned them, while atomic client side Firestore transactions and Firestore Security Rules keep every family isolated to its own household on the free Firebase Spark plan.
 
 ## Rationale
 
@@ -26,14 +26,14 @@ Reasoning, rejected options, and full design context live in [rationale.md](rati
 - **AC-6**: If a `WriteBatch` fails with a non retryable error (`permission-denied`, `invalid-argument`, `failed-precondition`, `not-found`), the flush engine falls back to per row writes in that chunk to isolate only the offending `sync_outbox` row as `failed` (withholding any queued child whose parent is `failed`) so healthy rows still flush; `unauthenticated` pauses sync as `'paused_auth'` without marking rows `failed`; transient network or `unavailable` / `aborted` / `deadline-exceeded` / `resource-exhausted` errors retry with capped exponential backoff (`2000ms` up to `300000ms`).
 - **AC-7**: Dynamic SQLite read queries compute period budget spent (`type = 'expense'` over active categories `categories.deletedAtMs IS NULL`), household and per member spent totals (`type IN ('expense', 'loan_payment')`, retaining historical transactions of removed members), period income totals (`type = 'income'`), and **all time** loan remaining principal (`max(0, originalPrincipalCents - sum(all active loan_payment))`) from active `transactions`, using half open local calendar `[startMs, endMs)` bounds derived from `{ year, month, day }` in the device time zone and `households.budgetResetDay` (`1..31`) mapped to the period start month (`YYYY-MM`). For each boundary month, use `min(budgetResetDay, daysInMonth)` at local midnight, or the first valid instant on that date (or the next existing local date if the whole date is skipped), so short months clamp to their last day and the configured day resumes in later months. Store no rollup counters; changing the household reset day may reclassify historical transactions and update historical period totals.
 - **AC-8**: Signing out or switching accounts runs fenced `wipeLocalData()`, detaching `onSnapshot` listeners, awaiting any active flush or pull epoch, atomically truncating all 9 SQLite tables, and resetting `sync_state` and `useSyncStore` before loading another user so financial records never leak across accounts on a shared device.
-- **AC-9**: Firebase Cloud Functions v2 (`functions/src/household/`) implement authenticated `createHousehold` (validating integer `budgetResetDay` in `1..31`, seeding the 11 prototype default `categories`, creating the `admin` member, generating a 6 character CSPRNG `inviteCode` from `ABCDEFGHJKLMNPQRSTUVWXYZ23456789`, and writing `users/{uid}` plus `invites/{code}`), `joinHouseholdByCode` (normalizing uppercase codes), `rotateInviteCode` (atomically deleting `invites/{oldCode}`), and `removeMember` (deleting `users/{targetUid}` and allowing self removal when another active `admin` remains) via Admin SDK, stamping `serverUpdatedAt: FieldValue.serverTimestamp()` and `lastOutboxId: null` on every server written document.
-- **AC-10**: Firestore Security Rules (`firestore.rules`, wired into `firebase.json` for Local Emulator Suite) allow owner only `get` on `users/{uid}` (denying `list` and client writes), deny all client access on `invites/{code}`, restrict every `households/{householdId}` subcollection read and write to active members matching `users/{uid}` using only cached `users/{uid}` and `members/{memberId}` lookups (respecting Firestore's 20 lookup `WriteBatch` cap), validate household `budgetResetDay` as an integer in `1..31`, enforce `admin` only updates on household settings, allow idempotent retry equality (`updatedAtMs == resource.data.updatedAtMs && lastOutboxId == resource.data.lastOutboxId`), block restoring soft deleted docs (`resource.data.deletedAtMs == null`), require `createdByMemberId == callerMemberId` on transaction create, reject `localImageUri` and `ocrRawText` keys, cap `lineItemsJson` at `32768` bytes, and pair with an initialized `firestore.indexes.json`.
+- **AC-9**: Client side Firestore transactions (`src/features/auth/household-tx.ts` via `@react-native-firebase/firestore` `runTransaction`) implement authenticated `createHousehold` (validating integer `budgetResetDay` in `1..31`, seeding the 11 prototype default `categories`, creating the `admin` member, generating a 6 character CSPRNG `inviteCode` from `ABCDEFGHJKLMNPQRSTUVWXYZ23456789`, and writing `users/{uid}` plus `invites/{code}`), `joinHouseholdByCode` (normalizing uppercase codes and updating `invites/{code}.updatedAtMs` to prove possession), `rotateInviteCode` (atomically deleting `invites/{oldCode}`), and `removeMember` (deleting `users/{targetUid}` and allowing self removal when another active `admin` remains verified inside the transaction), stamping `serverUpdatedAt: serverTimestamp()` and `lastOutboxId: null` on every written document so the app runs on the free Firebase Spark plan without Cloud Functions.
+- **AC-10**: Firestore Security Rules (`firestore.rules`, wired into `firebase.json` for Local Emulator Suite) allow owner only `get`, transactional `create` (with `getAfter` active member proof), and `delete` (owner or admin with `getAfter` soft deleted member proof) on `users/{uid}` (denying `list` and `update`), allow authenticated non rate limited `get`, admin `create`/`delete`, and active join `update` on `invites/{code}` (denying `list`), enforce monotonic `joinRateLimits/{uid}` throttling, restrict every `households/{householdId}` subcollection read and write to active members matching `users/{uid}` using only cached `users/{uid}` and `members/{memberId}` lookups (respecting Firestore's 20 lookup `WriteBatch` cap), validate household `budgetResetDay` as an integer in `1..31`, enforce `admin` only updates on household settings and invite code rotation, allow idempotent retry equality (`updatedAtMs == resource.data.updatedAtMs && lastOutboxId == resource.data.lastOutboxId`), block restoring soft deleted docs (`resource.data.deletedAtMs == null`), require `createdByMemberId == callerMemberId` on transaction create, reject `localImageUri` and `ocrRawText` keys, cap `lineItemsJson` at `32768` bytes, and pair with an initialized `firestore.indexes.json`.
 
 ## Decision
 
-**Chosen option**: Option 1: Transactional SQLite outbox with Firestore subcollections and callable membership gate
+**Chosen option**: Option 1: Transactional SQLite outbox with Firestore subcollections and atomic client transactions
 
-We will use SQLite (`expo-sqlite` plus Drizzle ORM) as the single local UI read and write store with Firestore disk persistence disabled, syncing typed records through an atomic `sync_outbox` queue to household scoped Firestore subcollections guarded by Cloud Functions v2 callables and Firestore Security Rules.
+We will use SQLite (`expo-sqlite` plus Drizzle ORM) as the single local UI read and write store with Firestore disk persistence disabled, syncing typed records through an atomic `sync_outbox` queue to household scoped Firestore subcollections guarded by atomic client side Firestore transactions and Firestore Security Rules.
 
 ## Feature design
 
@@ -60,8 +60,8 @@ We will use SQLite (`expo-sqlite` plus Drizzle ORM) as the single local UI read 
 - `sync_state`: `key` (`text` PK: `'bootstrap'` or `'cursor:members' | 'cursor:categories' | 'cursor:budgets' | 'cursor:loans' | 'cursor:transactions' | 'cursor:receipts'`), `cursorMs` (`integer` default `0`), `lastSyncedAtMs` (`integer` null), `bootstrapComplete` (bool, default `false`), `schemaVersion` (`integer` default `1`).
 
 *Firestore hierarchy*:
-- `users/{userId}`: `{ householdId, memberId, updatedAtMs }` (Admin SDK writes only; owner only `get`)
-- `invites/{inviteCode}`: `{ householdId, createdByUserId, updatedAtMs }` (Admin SDK writes only; client reads and writes denied)
+- `users/{userId}`: `{ householdId, memberId, updatedAtMs }` (client transactional `create`/`delete` via `getAfter` rules; owner only `get`, `list` and `update` denied)
+- `invites/{inviteCode}`: `{ householdId, createdByUserId, updatedAtMs }` (client transactional `create`/`update`/`delete`; authenticated non rate limited `get`, `list` denied)
 - `households/{householdId}` plus subcollections `members/{id}`, `categories/{id}`, `budgets/{id}`, `loans/{id}`, `transactions/{id}`, `receipts/{id}` (every synced doc also carries `serverUpdatedAt` and `lastOutboxId: string | null`)
 
 **State transitions**:
@@ -73,10 +73,10 @@ We will use SQLite (`expo-sqlite` plus Drizzle ORM) as the single local UI read 
 
 | Surface | Type | Key inputs | Key outputs | Auth | Key errors |
 |---|---|---|---|---|---|
-| `createHousehold` | Cloud Function callable | `name`, `baseCurrency`, `budgetResetDay` (integer `1..31`), `displayName`, `avatarColor` | `{ householdId, memberId, inviteCode }` | Firebase Auth token | `unauthenticated`, `already-exists`, `invalid-argument` |
-| `joinHouseholdByCode` | Cloud Function callable | `inviteCode` (normalized 6 chars), `displayName`, `avatarColor` | `{ householdId, memberId }` | Firebase Auth token | `unauthenticated`, `not-found`, `already-exists`, `invalid-argument` |
-| `rotateInviteCode` | Cloud Function callable | `householdId` | `{ inviteCode, inviteCodeUpdatedAtMs }` | Auth + household `admin` | `permission-denied`, `not-found` |
-| `removeMember` | Cloud Function callable | `householdId`, `memberId` | `{ removedMemberId }` | Auth + household `admin` (self allowed if another active admin exists) | `permission-denied`, `failed-precondition`, `not-found` |
+| `createHousehold` | Client Firestore transaction | `name`, `baseCurrency`, `budgetResetDay` (integer `1..31`), `displayName`, `avatarColor` | `Result<{ householdId, memberId, inviteCode }, AuthError>` | Firebase Auth `currentUser` | `unauthenticated`, `already_exists`, `invalid_argument` |
+| `joinHouseholdByCode` | Client Firestore transaction | `inviteCode` (normalized 6 chars), `displayName`, `avatarColor` | `Result<{ householdId, memberId }, AuthError>` | Firebase Auth `currentUser` | `unauthenticated`, `not_found`, `already_exists`, `rate_limited`, `invalid_argument` |
+| `rotateInviteCode` | Client Firestore transaction | `householdId` | `Result<{ inviteCode, inviteCodeUpdatedAtMs }, AuthError>` | Auth + household `admin` | `permission_denied`, `not_found` |
+| `removeMember` | Client Firestore transaction | `householdId`, `memberId` | `Result<{ removedMemberId }, AuthError>` | Auth + household `admin` (self allowed if another active admin exists) | `permission_denied`, `failed_precondition`, `not_found` |
 | `initializeDatabase()` + `wipeLocalData()` (`src/db/client.ts`) | Async lifecycle helpers | None | `Result<void, StorageError>` | Local app lifecycle | `MIGRATION_ERROR`, `SQLITE_ERROR` |
 | `ensureFirestoreReady()` (`src/lib/firebase.ts`) | Async Firestore init | None | `FirebaseFirestoreTypes.Module` | Local app lifecycle | `FIRESTORE_INIT_ERROR` |
 | Local repositories (`src/features/*/repository.ts`) | Typed TypeScript functions | Typed domain input (`*_cents`, UUIDs, local `Date`) | `Result<T, StorageError>` | Local role and self checks | `VALIDATION_ERROR`, `FORBIDDEN`, `CONSTRAINT_ERROR`, `NOT_FOUND`, `SQLITE_ERROR` |
@@ -87,10 +87,10 @@ We will use SQLite (`expo-sqlite` plus Drizzle ORM) as the single local UI read 
 
 | Action | Value produced / displayed | Source |
 |---|---|---|
-| `createHousehold` / `rotateInviteCode` | `inviteCode` (6 chars) | Server CSPRNG (`crypto.randomInt`) over `ABCDEFGHJKLMNPQRSTUVWXYZ23456789` |
-| `createHousehold` / `joinHouseholdByCode` | `userId` | Verified `request.auth.uid` on Cloud Function context |
+| `createHousehold` / `rotateInviteCode` | `inviteCode` (6 chars) | Client CSPRNG (`crypto.getRandomValues` over `ABCDEFGHJKLMNPQRSTUVWXYZ23456789`, checked for non existence via `tx.get(invites/{candidate})`) |
+| `createHousehold` / `joinHouseholdByCode` | `userId` | Authenticated `currentUser.uid` enforced by `firestore.rules` |
 | `createHousehold` | Default `categories` rows | Deterministic 11 item seed list inside `createHousehold` |
-| Cloud Function writes | `serverUpdatedAt` and `lastOutboxId` | `FieldValue.serverTimestamp()` and `null` |
+| Membership transaction writes | `serverUpdatedAt` and `lastOutboxId` | `serverTimestamp()` and `null` |
 | Local repository `create*` / `update*` | `id` and `sync_outbox.id` | Client pure JS UUIDv4 (`src/lib/uuid.ts`), or `${householdId}_${categoryId}_${monthKey}` for `budgets` |
 | Local repository `create*` / `update*` / `softDelete*` | `updatedAtMs` | `Math.max(Date.now(), existingUpdatedAtMs + 1)` so rapid local edits always advance |
 | Outbox push (`WriteBatch`) | `serverUpdatedAt` and `lastOutboxId` | `FieldValue.serverTimestamp()` and `sync_outbox.id` |
@@ -110,12 +110,12 @@ We will use SQLite (`expo-sqlite` plus Drizzle ORM) as the single local UI read 
 - `transactions.hasReceipt` updates atomically inside the same SQLite transaction whenever a linked `receipts` row is created or soft deleted.
 - SQLite runs with `PRAGMA journal_mode = WAL` and `PRAGMA foreign_keys = OFF` (enforcing referential invariants in TypeScript repositories so unordered real time `onSnapshot` deliveries never crash on transient parent/child arrival order).
 - `receipts.localImageUri` and `receipts.ocrRawText` never appear in Firestore payloads (`sync_outbox` strips them before upload, and remote merges preserve existing local values).
-- `households` and `members` outbox pushes use partial `.update()` payloads covering only client editable fields so `inviteCode` and `role` never collide with Cloud Functions writes.
+- `households` and `members` outbox pushes use partial `.update()` payloads covering only client editable fields so `inviteCode` and `role` never collide with membership transaction writes.
 - A single active sync lock runs pull before outbox flush on resume/reconnect, flushes parents before children (`households` -> `members` -> `categories` -> `budgets` and `loans` -> `transactions` -> `receipts`), and fences `wipeLocalData()` until active sync work drains.
 
 **Security model**:
 - Household tenant boundary is `users/{userId}.householdId` plus an active (`deletedAtMs == null`) doc in `households/{householdId}/members/{memberId}` matching `request.auth.uid`.
-- Clients have owner only `get` (no `list`, no writes) on `users/{uid}` and zero read/write access on `invites/{code}`; all tenant assignment, `inviteCode` rotation, and member removal run through Cloud Functions v2 Admin SDK callables.
+- Clients have owner only `get` (no `list`, no `update`) on `users/{uid}` and `get` only (no `list`) on `invites/{code}`; all tenant assignment (`createHousehold`, `joinHouseholdByCode`), `inviteCode` rotation, and member removal run inside atomic client `runTransaction` calls guarded by `getAfter()` and `existsAfter()` checks in `firestore.rules`.
 - Firestore Security Rules validate membership using only cached `users/{uid}` and `members/{memberId}` lookups (no per row FK `exists()` checks, staying under Firestore's 20 lookup `WriteBatch` ceiling).
 - Only `admin` members can update household `name`, `baseCurrency`, or `budgetResetDay`. Any active member can write `categories`, `budgets`, `loans`, `transactions` (requiring `createdByMemberId == callerMemberId` on create), `receipts` (rejecting `localImageUri`/`ocrRawText` keys and capping `lineItemsJson` at `32768` bytes), and update only their own `displayName`, `avatarColor`, `alert80PctEnabled`, and `billDueAlertsEnabled`.
 - Updates require `request.resource.data.updatedAtMs > resource.data.updatedAtMs` OR idempotent retry equality (`updatedAtMs == resource.data.updatedAtMs && lastOutboxId == resource.data.lastOutboxId`), and block restoring soft deleted docs (`resource.data.deletedAtMs == null`).
@@ -124,7 +124,7 @@ We will use SQLite (`expo-sqlite` plus Drizzle ORM) as the single local UI read 
 **Critical test scenarios**:
 - Happy path: creating an expense offline writes both `transactions` and `sync_outbox` atomically, updates SQLite budget spent and safe to spend immediately, and flushes to Firestore via `WriteBatch` once online where a second member receives it via `onSnapshot`, verifies **AC-1**, **AC-2**, **AC-4**, **AC-5**, **AC-7**.
 - Conflict, outbox poison pill, and clock edge case: two offline edits to the same budget merge deterministically by `budgets` composite ID and higher `updatedAtMs`, an obsolete pending outbox item is discarded when pull wins LWW, local `localImageUri` and `ocrRawText` survive a remote receipt update, an idempotent retry of the same `lastOutboxId` passes security rules, and one `permission-denied` row inside a mixed batch isolates as `failed` via per row fallback without blocking valid queued transactions, verifies **AC-3**, **AC-4**, **AC-5**, **AC-6**, **AC-10**.
-- Period math and tenant isolation: `budgetResetDay = 25` assigns Nov 26 to `[Nov 25, Dec 25)` (`monthKey = '2026-11'`); reset day `31` makes the January 31 boundary end at February 28 or 29, then the February boundary end at March 31. Reset days `29` and `30` clamp correctly in February, and values outside `1..31` are rejected by the callable, sync schemas, repository, and Firestore rules. Loan remaining principal sums all time `loan_payment` rows while period `spent` includes `loan_payment`, fenced `wipeLocalData()` drains active sync and wipes all 9 tables, non members get `permission-denied`, `removeMember` deletes `users/{targetUid}`, and invalid invite codes fail without leaking household IDs, verifies **AC-7**, **AC-8**, **AC-9**, **AC-10**.
+- Period math and tenant isolation: `budgetResetDay = 25` assigns Nov 26 to `[Nov 25, Dec 25)` (`monthKey = '2026-11'`); reset day `31` makes the January 31 boundary end at February 28 or 29, then the February boundary end at March 31. Reset days `29` and `30` clamp correctly in February, and values outside `1..31` are rejected by the client transaction, sync schemas, repository, and Firestore rules. Loan remaining principal sums all time `loan_payment` rows while period `spent` includes `loan_payment`, fenced `wipeLocalData()` drains active sync and wipes all 9 tables, non members get `permission-denied`, `removeMember` deletes `users/{targetUid}`, and invalid invite codes fail without leaking household IDs, verifies **AC-7**, **AC-8**, **AC-9**, **AC-10**.
 - Invalid remote period setting: A household document with `budgetResetDay` outside `1..31` fails incoming schema validation, leaves the collection cursor unchanged, and exposes `VALIDATION_ERROR` in sync status; a retry does not advance past the invalid document, verifies **AC-3**, **AC-5**.
 
 ## Build plan
@@ -137,12 +137,14 @@ We will use SQLite (`expo-sqlite` plus Drizzle ORM) as the single local UI read 
 6. Build `src/features/sync/` (`zod` payload schemas, startup `in_flight` recovery, coalescing parent first `WriteBatch` push with partial `.update()` for `households`/`members`, per row poison pill fallback, exponential backoff, full join bootstrap, per collection `sync_state` cursors, `onSnapshot` listeners, `AppState` pull before push, `users/{uid}` eviction wipe, and `useSyncStore`), satisfies **AC-3**, **AC-4**, **AC-5**, **AC-6**, **AC-8**.
 7. Write and run Jest plus Firebase Emulator integration tests covering schema migrations, atomic outbox writes, per row poison pill isolation, LWW conflict resolution, reset days `29..31` across short and leap months, device local calendar boundaries and inclusive date labels across daylight saving, rejection outside `1..31` in the period helper, repository, callable, sync schemas, and Firestore Security Rules, invalid remote document cursor retention, loan queries, fenced sign out wipe, and household callables, satisfies **AC-1**, **AC-2**, **AC-3**, **AC-4**, **AC-5**, **AC-6**, **AC-7**, **AC-8**, **AC-9**, **AC-10**.
 
+8. Replace the Cloud Functions household callables (step 3) with client side Firestore `runTransaction` helpers (`src/features/auth/household-tx.ts`) and updated `getAfter()` / `existsAfter()` rules in `firestore.rules` so the app runs on the free Firebase Spark plan, satisfies **AC-9**, **AC-10**.
+
 ## Consequences
 
 **Positive**:
 - Sub 5 second capture never waits on cellular latency because every screen reads and writes local SQLite only.
 - Dynamic SQLite queries eliminate counter drift when offline family transactions arrive out of order or when an admin changes `budgetResetDay`.
-- Cloud Functions callables plus `users/{uid}` and `invites/{code}` lookup docs keep tenant isolation strict and allow zero household enumeration.
+- Atomic client transactions plus `users/{uid}` and `invites/{code}` lookup docs keep tenant isolation strict on the free Spark plan with zero Cloud Functions or household enumeration.
 - Pure JS `uuid` and `zod` plus `AppState` recovery avoid adding native modules that would force an immediate EAS dev client rebuild.
 
 **Negative / tradeoffs**:
@@ -152,7 +154,7 @@ We will use SQLite (`expo-sqlite` plus Drizzle ORM) as the single local UI read 
 
 **Neutral**:
 - `0001-stack-architecture` referenced `apps/mobile`, whereas the actual scaffold lives at repo root `src/` (already reflected in `AGENTS.md`); all paths in this spec follow `src/` and `functions/`.
-- Production passwordless Sign In screens are deferred to Feature 5 (`Authentication & household onboarding`), so emulator tests exercise Feature 3 callables and sync directly with Firebase Auth test tokens.
+- Production passwordless Sign In screens are deferred to Feature 5 (`Authentication & household onboarding`), so emulator tests exercise Feature 3 membership transactions and sync directly with Firebase Auth test tokens.
 
 ## Follow-up
 

@@ -4,7 +4,10 @@ import { ActivityIndicator, View } from 'react-native';
 
 import { AppText, Button, Card, Icon, Screen, TextInputField } from '@/components/ui';
 import { INVITE_CODE_REGEX, useAuthStore } from '@/features/auth/store';
+import { createLogger } from '@/lib/logger';
 import { colors, spacing } from '@/theme/tokens';
+
+const log = createLogger('auth');
 
 export default function JoinByCodeDeepLinkScreen() {
   const router = useRouter();
@@ -26,12 +29,14 @@ export default function JoinByCodeDeepLinkScreen() {
     }
 
     if (status === 'signed_out') {
+      log.action('Invite deep link arrived while signed out', { inviteCode: normalizedIncoming });
       setPendingInvite(normalizedIncoming);
       router.replace('/(auth)/sign-in' as Href);
       return;
     }
 
     if (status === 'needs_onboarding') {
+      log.action('Invite deep link arrived during onboarding', { inviteCode: normalizedIncoming });
       setPendingInvite(normalizedIncoming);
       router.replace('/(onboarding)' as Href);
     }
@@ -39,7 +44,9 @@ export default function JoinByCodeDeepLinkScreen() {
 
   function handleManualSubmit() {
     const cleaned = manualCode.trim().toUpperCase();
+    log.action('Manual invite code submitted', { inviteCode: cleaned });
     if (!INVITE_CODE_REGEX.test(cleaned)) {
+      log.feedback('Showing invalid manual invite code error', { level: 'warn' });
       setManualError('Enter a valid 6-character invite code (letters & digits 2-9).');
       return;
     }
@@ -82,13 +89,17 @@ export default function JoinByCodeDeepLinkScreen() {
             <Button
               label="Go Home"
               variant="primary"
-              onPress={() => router.replace('/')}
+              onPress={() => {
+                log.action('Go Home pressed from invite conflict screen');
+                router.replace('/');
+              }}
             />
             <Button
               label="Sign Out"
               variant="secondary"
               loading={isBusy}
               onPress={() => {
+                log.action('Sign Out pressed from invite conflict screen');
                 void wipeAndSignOut();
               }}
             />
@@ -130,7 +141,10 @@ export default function JoinByCodeDeepLinkScreen() {
             <Button
               label="Go Home"
               variant="text"
-              onPress={() => router.replace('/')}
+              onPress={() => {
+                log.action('Go Home pressed from invalid invite screen');
+                router.replace('/');
+              }}
             />
           </View>
         </Card>
