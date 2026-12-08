@@ -98,9 +98,12 @@ jest.mock('../../../src/features/auth/auth-service', () => ({
   signOutAll: () => mockSignOutAll(),
 }));
 
-jest.mock('../../../src/lib/functions-client', () => ({
-  createHouseholdCallable: jest.fn(),
-  joinHouseholdByCodeCallable: jest.fn(),
+const mockCreateHouseholdTx = jest.fn();
+const mockJoinHouseholdByCodeTx = jest.fn();
+
+jest.mock('../../../src/features/auth/household-tx', () => ({
+  createHousehold: (input: unknown) => mockCreateHouseholdTx(input),
+  joinHouseholdByCode: (input: unknown) => mockJoinHouseholdByCodeTx(input),
 }));
 
 import { useAuthStore } from '../../../src/features/auth/store';
@@ -254,5 +257,59 @@ describe('useAuthStore', () => {
     revocationCallback?.('h1');
     expect(useAuthStore.getState().status).toBe('needs_onboarding');
     expect(mockSetLastSignedInUid).toHaveBeenCalledWith('uid-1');
+  });
+
+  it('creates a household via household-tx and enters invite_created before bootstrapping', async () => {
+    mockCreateHouseholdTx.mockResolvedValueOnce(
+      ok({ householdId: 'h-new', memberId: 'm-new', inviteCode: 'WXYZ23' }),
+    );
+    useAuthStore.setState({ uid: 'uid-1', status: 'needs_onboarding', pendingInviteCode: 'ABCD23' });
+
+    const res = await useAuthStore.getState().createHousehold({
+      name: 'Family',
+      baseCurrency: 'USD',
+      budgetResetDay: 15,
+      displayName: 'Alex',
+      avatarColor: '#3B28CC',
+    });
+
+    expect(res.ok).toBe(true);
+    expect(mockCreateHouseholdTx).toHaveBeenCalledWith({
+      name: 'Family',
+      baseCurrency: 'USD',
+      budgetResetDay: 15,
+      displayName: 'Alex',
+      avatarColor: '#3B28CC',
+    });
+    expect(mockClearPendingInviteCode).toHaveBeenCalled();
+    expect(useAuthStore.getState().status).toBe('invite_created');
+    expect(useAuthStore.getState().createdInviteCode).toBe('WXYZ23');
+
+    await useAuthStore.getState().continueAfterInvite();
+    expect(mockSyncBootstrap).toHaveBeenCalledWith('h-new', 'uid-1');
+    expect(useAuthStore.getState().status).toBe('ready');
+  });
+
+  it('joins a household via household-tx and bootstraps into ready', async () => {
+    mockJoinHouseholdByCodeTx.mockResolvedValueOnce(
+      ok({ householdId: 'h-join', memberId: 'm-join' }),
+    );
+    useAuthStore.setState({ uid: 'uid-2', status: 'needs_onboarding', pendingInviteCode: 'WXYZ23' });
+
+    const res = await useAuthStore.getState().joinHousehold({
+      inviteCode: 'wxyz23',
+      displayName: 'Sam',
+      avatarColor: '#10B981',
+    });
+
+    expect(res.ok).toBe(true);
+    expect(mockJoinHouseholdByCodeTx).toHaveBeenCalledWith({
+      inviteCode: 'wxyz23',
+      displayName: 'Sam',
+      avatarColor: '#10B981',
+    });
+    expect(mockClearPendingInviteCode).toHaveBeenCalled();
+    expect(mockSyncBootstrap).toHaveBeenCalledWith('h-join', 'uid-2');
+    expect(useAuthStore.getState().status).toBe('ready');
   });
 });

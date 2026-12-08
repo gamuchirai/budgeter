@@ -43,12 +43,12 @@ Capture project conventions and install formatting, linting, and commit checks f
 Define core entities (households, members, categories, budgets, loans, transactions, receipts, line items), integer money units, and the local cache plus outbox sync contract.
 **Done when:** local and remote schemas support offline writes, idempotent sync, and household access rules without breaking migrations.
 - [x] Design it (spec): `/architect data model & local sync`
-- [ ] Build it: `/develop data model & local sync`
+- [x] Build it: `/develop data model & local sync`
   - [x] Client init, Drizzle SQLite schema, migrations, and wipe helper (AC-1, AC-2, AC-3, AC-8)
   - [x] Cloud Functions household callables & Firestore Security Rules (AC-9, AC-10)
   - [x] Typed local repositories, outbox enqueueing, and dynamic period and loan queries (AC-2, AC-7)
   - [x] Sync engine, poison pill isolation, per collection cursors, listeners, and `useSyncStore` (AC-3, AC-4, AC-5, AC-6, AC-8)
-  - [ ] Replace Cloud Functions household callables with client Firestore transactions and updated `firestore.rules` for Spark plan (AC-9, AC-10)
+  - [x] Replace Cloud Functions household callables with client Firestore transactions and updated `firestore.rules` for Spark plan (AC-9, AC-10)
 - [x] Verify it: `/check verify data model & local sync`
 - [x] Test it: `/test data model & local sync`
 Spec [0003](../specs/0003-data-model-local-sync/index.md) · code in `src/`, `drizzle/`, `functions/`, `firestore.rules`

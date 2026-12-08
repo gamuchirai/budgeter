@@ -5,11 +5,11 @@ import { db, initializeDatabase, wipeLocalData } from '../../db/client';
 import { syncState } from '../../db/schema';
 import { ensureAuthReady } from '../../lib/firebase';
 import {
-  createHouseholdCallable,
-  joinHouseholdByCodeCallable,
-  type CreateHouseholdRequest,
-  type JoinHouseholdByCodeRequest,
-} from '../../lib/functions-client';
+  createHousehold as createHouseholdTx,
+  joinHouseholdByCode as joinHouseholdByCodeTx,
+  type CreateHouseholdInput,
+  type JoinHouseholdByCodeInput,
+} from './household-tx';
 import { err, ok, type Result, type StorageError } from '../../lib/result';
 import { createLogger, diagnoseError } from '../../lib/logger';
 import { getHousehold } from '../households/repository';
@@ -58,8 +58,8 @@ export interface AuthState {
   signInWithGoogle: () => Promise<Result<void, AuthError>>;
   sendMagicLink: (email: string) => Promise<Result<{ email: string; sentAtMs: number }, AuthError>>;
   completeMagicLink: (url: string, email?: string) => Promise<Result<void, AuthError>>;
-  createHousehold: (input: CreateHouseholdRequest) => Promise<Result<void, AuthError>>;
-  joinHousehold: (input: JoinHouseholdByCodeRequest) => Promise<Result<void, AuthError>>;
+  createHousehold: (input: CreateHouseholdInput) => Promise<Result<void, AuthError>>;
+  joinHousehold: (input: JoinHouseholdByCodeInput) => Promise<Result<void, AuthError>>;
   continueAfterInvite: () => Promise<void>;
   retryBootstrap: () => Promise<void>;
   setPendingInvite: (code: string) => void;
@@ -383,9 +383,9 @@ export const useAuthStore = create<AuthState>((set, get) => {
       }
     },
 
-    async createHousehold(input: CreateHouseholdRequest): Promise<Result<void, AuthError>> {
+    async createHousehold(input: CreateHouseholdInput): Promise<Result<void, AuthError>> {
       set({ isBusy: true, error: null });
-      const res = await createHouseholdCallable(input);
+      const res = await createHouseholdTx(input);
       if (!res.ok) {
         log.warn('Create household failed', { code: res.error.code });
         set({ isBusy: false, error: res.error });
@@ -408,7 +408,7 @@ export const useAuthStore = create<AuthState>((set, get) => {
       return ok(undefined);
     },
 
-    async joinHousehold(input: JoinHouseholdByCodeRequest): Promise<Result<void, AuthError>> {
+    async joinHousehold(input: JoinHouseholdByCodeInput): Promise<Result<void, AuthError>> {
       const uid = get().uid;
       if (!uid) {
         const errResult: AuthError = {
@@ -421,7 +421,7 @@ export const useAuthStore = create<AuthState>((set, get) => {
       }
 
       set({ isBusy: true, error: null });
-      const res = await joinHouseholdByCodeCallable(input);
+      const res = await joinHouseholdByCodeTx(input);
       if (!res.ok) {
         log.warn('Join household failed', { code: res.error.code, inviteCode: input.inviteCode });
         set({ isBusy: false, error: res.error });

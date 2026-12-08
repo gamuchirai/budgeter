@@ -17,10 +17,3 @@ export const health = onRequest((_req, res) => {
     modelFallbackConfigured: Boolean(process.env.GEMINI_MODEL_FALLBACK),
   });
 });
-
-export {
-  createHousehold,
-  joinHouseholdByCode,
-  rotateInviteCode,
-  removeMember,
-} from './household/index.js';
