@@ -69,7 +69,10 @@ export default function JoinByCodeDeepLinkScreen() {
 
   if (status === 'ready') {
     return (
-      <Screen scroll contentContainerStyle={{ flexGrow: 1, justifyContent: 'center' }}>
+      <Screen
+        scroll
+        contentContainerStyle={{ flexGrow: 1, justifyContent: 'center' }}
+      >
         <Card>
           <View style={{ alignItems: 'center', marginBottom: spacing.lg }}>
             <Icon name="users" size={32} color={colors.brand} />
@@ -111,7 +114,11 @@ export default function JoinByCodeDeepLinkScreen() {
 
   if (!isValidIncoming) {
     return (
-      <Screen scroll contentContainerStyle={{ flexGrow: 1, justifyContent: 'center' }}>
+      <Screen
+        scroll
+        keyboardAvoiding
+        contentContainerStyle={{ flexGrow: 1, justifyContent: 'center' }}
+      >
         <Card>
           <View style={{ alignItems: 'center', marginBottom: spacing.lg }}>
             <Icon name="alertCircle" size={32} color={colors.coral} />

@@ -1,7 +1,13 @@
 import { useState } from 'react';
-import { Modal, Pressable, View } from 'react-native';
+import { KeyboardAvoidingView, Modal, Platform, Pressable, View } from 'react-native';
 
-import { AppText, Button, Icon, TextInputField } from '@/components/ui';
+import {
+  AppText,
+  Button,
+  Icon,
+  TextInputField,
+  useOverlayInsets,
+} from '@/components/ui';
 import { categoryAccents, colors, radii, shadows, spacing } from '@/theme/tokens';
 
 const CURATED_EMOJIS = [
@@ -54,9 +60,18 @@ function CategoryFormContent({
   const [name, setName] = useState('');
   const [selectedEmoji, setSelectedEmoji] = useState<string>(DEFAULT_EMOJI);
   const [selectedColor, setSelectedColor] = useState<string>(DEFAULT_ACCENT);
+  const { topInset, bottomPadding } = useOverlayInsets();
 
   return (
-      <View style={{ flex: 1, justifyContent: 'flex-end', backgroundColor: colors.scrim }}>
+      <KeyboardAvoidingView
+        style={{
+          flex: 1,
+          justifyContent: 'flex-end',
+          backgroundColor: colors.scrim,
+          paddingTop: topInset,
+        }}
+        behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
+      >
         <Pressable
           style={{ flex: 1 }}
           accessibilityRole="button"
@@ -69,7 +84,7 @@ function CategoryFormContent({
             borderTopLeftRadius: radii.sheet,
             borderTopRightRadius: radii.sheet,
             paddingTop: spacing.md,
-            paddingBottom: spacing['2xl'],
+            paddingBottom: bottomPadding,
             paddingHorizontal: spacing.lg,
             gap: spacing.md,
             boxShadow: shadows.sheet,
@@ -218,6 +233,6 @@ function CategoryFormContent({
             />
           </View>
         </View>
-      </View>
+      </KeyboardAvoidingView>
   );
 }

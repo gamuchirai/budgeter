@@ -8,9 +8,17 @@ import { getApp } from '@react-native-firebase/app';
 import { getAuth } from '@react-native-firebase/auth';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { View } from 'react-native';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
-import { AppText, Avatar, Badge, Button, Card, Icon, IconButton } from '@/components/ui';
+import {
+  AppText,
+  Avatar,
+  Badge,
+  Button,
+  Card,
+  Icon,
+  IconButton,
+  useOverlayInsets,
+} from '@/components/ui';
 import { syncEngine } from '@/features/sync/engine';
 import { useSyncStore } from '@/features/sync/store';
 import { formatCurrencyCents } from '@/lib/currency';
@@ -36,7 +44,7 @@ function readCurrentUid(): string | null {
 /** Shared bottom sheet for viewing, editing, and soft-deleting any household transaction. */
 export function TransactionDetailSheet() {
   const sheetRef = useRef<BottomSheetModal>(null);
-  const insets = useSafeAreaInsets();
+  const { topInset, bottomPadding } = useOverlayInsets();
 
   const activeDetailTransactionId = useAppStore((s) => s.activeDetailTransactionId);
   const dataRevision = useAppStore((s) => s.dataRevision);
@@ -187,6 +195,7 @@ export function TransactionDetailSheet() {
   return (
     <BottomSheetModal
       ref={sheetRef}
+      topInset={topInset}
       enableDynamicSizing
       enablePanDownToClose
       onDismiss={handleDismiss}
@@ -202,7 +211,7 @@ export function TransactionDetailSheet() {
       <BottomSheetScrollView
         contentContainerStyle={{
           paddingHorizontal: spacing.lg,
-          paddingBottom: Math.max(insets.bottom, spacing.xl),
+          paddingBottom: bottomPadding,
           gap: spacing.md,
         }}
       >

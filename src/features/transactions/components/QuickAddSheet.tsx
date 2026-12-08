@@ -11,7 +11,6 @@ import { getApp } from '@react-native-firebase/app';
 import { getAuth } from '@react-native-firebase/auth';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Keyboard, Pressable, View } from 'react-native';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import {
   AppText,
@@ -23,6 +22,7 @@ import {
   IconButton,
   SegmentedControl,
   ToggleSwitch,
+  useOverlayInsets,
 } from '@/components/ui';
 import type { CategoryRow, HouseholdRow, MemberRow } from '@/db/schema';
 import { listActiveCategories } from '@/features/categories/repository';
@@ -119,7 +119,7 @@ function resolveDefaultUnpaidLoan(
 export function QuickAddSheet() {
   const sheetRef = useRef<BottomSheetModal>(null);
   const submitLockRef = useRef(false);
-  const insets = useSafeAreaInsets();
+  const { topInset, bottomPadding } = useOverlayInsets();
   const { fontFallback } = useThemeFont();
 
   const isQuickAddOpen = useAppStore((s) => s.isQuickAddOpen);
@@ -650,7 +650,7 @@ export function QuickAddSheet() {
     (footerProps: BottomSheetFooterProps) => (
       <BottomSheetFooter
         {...footerProps}
-        bottomInset={Math.max(insets.bottom, spacing.md)}
+        bottomInset={bottomPadding}
       >
         <View
           style={{
@@ -680,7 +680,7 @@ export function QuickAddSheet() {
         </View>
       </BottomSheetFooter>
     ),
-    [insets.bottom, isEditing, mode, submitting, isMissingCatalog, handleSave],
+    [bottomPadding, isEditing, mode, submitting, isMissingCatalog, handleSave],
   );
 
   const keypadRows = decimals === 0 ? KEYPAD_ROWS_ZERO_DECIMAL : KEYPAD_ROWS_DECIMAL;
@@ -692,6 +692,7 @@ export function QuickAddSheet() {
       <BottomSheetModal
         ref={sheetRef}
         snapPoints={['90%']}
+        topInset={topInset}
         enableDynamicSizing={false}
         enablePanDownToClose
         keyboardBehavior="interactive"
@@ -711,7 +712,7 @@ export function QuickAddSheet() {
           keyboardShouldPersistTaps="handled"
           contentContainerStyle={{
             paddingHorizontal: spacing.lg,
-            paddingBottom: 100,
+            paddingBottom: spacing.navBase + bottomPadding,
             gap: spacing.md,
           }}
         >

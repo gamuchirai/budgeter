@@ -81,7 +81,11 @@ export default function SignInScreen() {
   const displayedError = localError ?? storeError?.message ?? null;
 
   return (
-    <Screen scroll contentContainerStyle={{ flexGrow: 1, justifyContent: 'center', gap: spacing.lg }}>
+    <Screen
+      scroll
+      keyboardAvoiding
+      contentContainerStyle={{ flexGrow: 1, justifyContent: 'center', gap: spacing.lg }}
+    >
       <Toast message={toastMessage} onDismiss={() => setToastMessage(null)} />
 
       <HeroGradientCard>

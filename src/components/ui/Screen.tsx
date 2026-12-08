@@ -1,5 +1,7 @@
 import type { ReactNode } from 'react';
 import {
+  KeyboardAvoidingView,
+  Platform,
   ScrollView,
   View,
   type ScrollViewProps,
@@ -19,6 +21,7 @@ export interface ScreenProps {
   readonly style?: StyleProp<ViewStyle>;
   readonly contentContainerStyle?: StyleProp<ViewStyle>;
   readonly scrollProps?: Omit<ScrollViewProps, 'style' | 'contentContainerStyle' | 'children'>;
+  readonly keyboardAvoiding?: boolean;
   readonly children: ReactNode;
 }
 
@@ -31,39 +34,52 @@ export function Screen({
   style,
   contentContainerStyle,
   scrollProps,
+  keyboardAvoiding = false,
   children,
 }: ScreenProps) {
+  const content = scroll ? (
+    <ScrollView
+      {...scrollProps}
+      className={cn('flex-1', contentClassName)}
+      contentContainerStyle={[
+        {
+          paddingHorizontal: spacing.gutter,
+          paddingBottom: spacing['2xl'],
+        },
+        contentContainerStyle,
+      ]}
+      showsVerticalScrollIndicator={false}
+    >
+      {children}
+    </ScrollView>
+  ) : (
+    <View
+      className={cn('flex-1', contentClassName)}
+      style={[
+        { paddingHorizontal: spacing.gutter },
+        contentContainerStyle,
+      ]}
+    >
+      {children}
+    </View>
+  );
+
   return (
     <SafeAreaView
       edges={edges}
       className={cn('flex-1', className)}
       style={[{ backgroundColor: colors.bgCanvas }, style]}
     >
-      {scroll ? (
-        <ScrollView
-          {...scrollProps}
-          className={cn('flex-1', contentClassName)}
-          contentContainerStyle={[
-            {
-              paddingHorizontal: spacing.gutter,
-              paddingBottom: spacing['2xl'],
-            },
-            contentContainerStyle,
-          ]}
-          showsVerticalScrollIndicator={false}
+      {keyboardAvoiding ? (
+        <KeyboardAvoidingView
+          testID="screen-keyboard-avoiding-view"
+          style={{ flex: 1 }}
+          behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
         >
-          {children}
-        </ScrollView>
+          {content}
+        </KeyboardAvoidingView>
       ) : (
-        <View
-          className={cn('flex-1', contentClassName)}
-          style={[
-            { paddingHorizontal: spacing.gutter },
-            contentContainerStyle,
-          ]}
-        >
-          {children}
-        </View>
+        content
       )}
     </SafeAreaView>
   );

@@ -1,6 +1,6 @@
 /// <reference types="jest" />
 import { act, fireEvent, render, screen } from '@testing-library/react-native';
-import { Platform, StyleSheet } from 'react-native';
+import { Platform, StyleSheet, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import {
@@ -22,6 +22,7 @@ import {
   TextInputField,
   Toast,
   ToggleSwitch,
+  useOverlayInsets,
   type IconName,
 } from '../../../src/components/ui';
 import { ThemeFontProvider } from '../../../src/theme/font-context';
@@ -29,6 +30,16 @@ import { colors, motion, radii, shadows, spacing } from '../../../src/theme/toke
 
 function flattenStyle(style: unknown) {
   return StyleSheet.flatten(style as never) as Record<string, unknown>;
+}
+
+function OverlayInsetProbe() {
+  const { topInset, bottomPadding } = useOverlayInsets();
+  return (
+    <View
+      testID="overlay-inset-probe"
+      style={{ paddingTop: topInset, paddingBottom: bottomPadding }}
+    />
+  );
 }
 
 describe('Hearth UI Primitives', () => {
@@ -408,6 +419,29 @@ describe('Hearth UI Primitives', () => {
         paddingBottom: spacing.navMinBottom,
       });
       expect(spacing.navMinBottom).toBe(16);
+    });
+
+    it('normalizes shared overlay insets and enables screen keyboard avoidance', async () => {
+      jest.mocked(useSafeAreaInsets).mockReturnValue({
+        ...defaultInsets,
+        bottom: 0,
+      });
+      Object.defineProperty(Platform, 'OS', { value: 'ios', configurable: true });
+
+      await render(
+        <>
+          <OverlayInsetProbe />
+          <Screen scroll keyboardAvoiding>
+            <AppText>Keyboard safe form</AppText>
+          </Screen>
+        </>
+      );
+
+      expect(flattenStyle(screen.getByTestId('overlay-inset-probe').props.style)).toEqual({
+        paddingTop: defaultInsets.top,
+        paddingBottom: spacing.lg,
+      });
+      expect(screen.getByTestId('screen-keyboard-avoiding-view')).toBeOnTheScreen();
     });
 
     // covers: AC-6
