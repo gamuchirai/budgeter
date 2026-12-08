@@ -15,6 +15,7 @@ import {
 import { db } from '@/db/client';
 import { households, members, type HouseholdRow, type MemberRow } from '@/db/schema';
 import { useAuthStore } from '@/features/auth/store';
+import { syncEngine } from '@/features/sync/engine';
 import { useSyncStore } from '@/features/sync/store';
 import { useAppStore } from '@/store/app-store';
 import { colors, spacing } from '@/theme/tokens';
@@ -57,14 +58,28 @@ export default function FamilyHubModal() {
   const lastSyncedAtMs = useSyncStore((s) => s.lastSyncedAtMs);
   const lastError = useSyncStore((s) => s.lastError);
 
+  const uid = useAuthStore((s) => s.uid);
   const wipeAndSignOut = useAuthStore((s) => s.wipeAndSignOut);
   const [isSigningOut, setIsSigningOut] = useState(false);
+  const [isRetryingSync, setIsRetryingSync] = useState(false);
 
   const { household, activeMembers } = useMemo(
     () => loadFamilyHubData(),
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [dataRevision],
   );
+
+  const handleRetrySync = async () => {
+    if (!household || !uid || isRetryingSync) {
+      return;
+    }
+    setIsRetryingSync(true);
+    try {
+      await syncEngine.pullAndFlush(household.id, uid);
+    } finally {
+      setIsRetryingSync(false);
+    }
+  };
 
   const handleSignOut = async () => {
     setIsSigningOut(true);
@@ -238,6 +253,21 @@ export default function FamilyHubModal() {
           <AppText variant="caption" tone="expense">
             {lastError}
           </AppText>
+        ) : null}
+        {(syncStatus === 'paused_auth' ||
+          syncStatus === 'offline' ||
+          syncStatus === 'error' ||
+          pendingCount > 0 ||
+          failedCount > 0) &&
+        uid ? (
+          <Button
+            label="Retry Sync"
+            variant="primary"
+            loading={isRetryingSync || syncStatus === 'syncing'}
+            onPress={() => {
+              void handleRetrySync();
+            }}
+          />
         ) : null}
       </Card>
 

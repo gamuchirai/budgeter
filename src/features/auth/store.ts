@@ -450,11 +450,16 @@ export const useAuthStore = create<AuthState>((set, get) => {
     async retryBootstrap(): Promise<void> {
       const { householdId, uid, memberId } = get();
       log.state('Retrying household bootstrap', { householdId });
-      if (householdId && uid) {
-        await bootstrapAndEnterReady(householdId, uid, memberId);
-        return;
+      set({ isBusy: true, error: null });
+      try {
+        if (householdId && uid) {
+          await bootstrapAndEnterReady(householdId, uid, memberId);
+          return;
+        }
+        await get().initialize();
+      } finally {
+        set({ isBusy: false });
       }
-      await get().initialize();
     },
 
     setPendingInvite(code: string): void {

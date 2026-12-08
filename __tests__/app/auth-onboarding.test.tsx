@@ -144,6 +144,42 @@ describe('Auth & Onboarding UI screens', () => {
     expect(mockStoreState.wipeAndSignOut).toHaveBeenCalledTimes(1);
   });
 
+  it('OnboardingScreen renders loading card while status is initializing', async () => {
+    mockStoreState.status = 'initializing';
+    await render(<OnboardingScreen />);
+
+    expect(screen.getByText('Setting up your household')).toBeOnTheScreen();
+    expect(screen.queryByRole('button', { name: 'Create Household' })).toBeNull();
+  });
+
+  it('OnboardingScreen validates empty household name and submits Join Household flow', async () => {
+    const user = userEvent.setup();
+    mockStoreState.status = 'needs_onboarding';
+    mockStoreState.createHousehold.mockClear();
+    mockStoreState.joinHousehold.mockClear();
+
+    await render(<OnboardingScreen />);
+
+    await user.press(screen.getByRole('button', { name: 'Create Household' }));
+    expect(screen.getByText('Please enter a household name.')).toBeOnTheScreen();
+    expect(mockStoreState.createHousehold).not.toHaveBeenCalled();
+
+    await user.press(screen.getByRole('tab', { name: 'Join Household' }));
+    await user.type(screen.getByLabelText('6-character invite code'), '12');
+    await user.press(screen.getByRole('button', { name: 'Join Household' }));
+    expect(screen.getByText('Enter a valid 6-character invite code.')).toBeOnTheScreen();
+    expect(mockStoreState.joinHousehold).not.toHaveBeenCalled();
+
+    await user.clear(screen.getByLabelText('6-character invite code'));
+    await user.type(screen.getByLabelText('6-character invite code'), 'abcd23');
+    await user.press(screen.getByRole('button', { name: 'Join Household' }));
+    expect(mockStoreState.joinHousehold).toHaveBeenCalledWith({
+      inviteCode: 'ABCD23',
+      displayName: 'Alex',
+      avatarColor: '#3B28CC',
+    });
+  });
+
   it('MagicLinkScreen prompts for email on cross-device missing_email error', async () => {
     mockLinkingUrl = 'https://hearth.example.com/auth/link?oobCode=abc';
     mockStoreState.completeMagicLink

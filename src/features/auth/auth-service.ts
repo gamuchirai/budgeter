@@ -28,6 +28,15 @@ import {
 
 const log = createLogger('auth');
 
+const EXPECTED_OPERATIONAL_CODES = new Set([
+  'rate_limited',
+  'network_error',
+  'invalid_email',
+  'expired_link',
+  'invalid_link',
+  'play_services_unavailable',
+]);
+
 export const MAGIC_LINK_RESEND_COOLDOWN_MS = 60_000;
 const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
@@ -99,6 +108,13 @@ export async function signInWithGoogle(): Promise<
     const diag = diagnoseError(error);
     if (finalMapped.code === 'cancelled') {
       log.state('Google Sign-In cancelled');
+    } else if (EXPECTED_OPERATIONAL_CODES.has(finalMapped.code)) {
+      log.warn('Google Sign-In failed', {
+        mappedCode: finalMapped.code,
+        category: diag.category,
+        rawCode: diag.rawCode,
+        diagnosis: diag.diagnosis,
+      });
     } else {
       log.error('Google Sign-In failed', error, {
         mappedCode: finalMapped.code,
@@ -154,12 +170,17 @@ export async function requestEmailMagicLink(
   } catch (error) {
     const mapped = mapFirebaseAuthError(error);
     const diag = diagnoseError(error);
-    log.error('sendSignInLinkToEmail failed', error, {
+    const meta = {
       mappedCode: mapped.code,
       category: diag.category,
       rawCode: diag.rawCode,
       diagnosis: diag.diagnosis,
-    });
+    };
+    if (EXPECTED_OPERATIONAL_CODES.has(mapped.code)) {
+      log.warn('sendSignInLinkToEmail failed', meta);
+    } else {
+      log.error('sendSignInLinkToEmail failed', error, meta);
+    }
     return authErr(mapped.code, mapped.message, error);
   }
 }
@@ -202,13 +223,18 @@ export async function completeEmailMagicLink(
   } catch (error) {
     const mapped = mapFirebaseAuthError(error);
     const diag = diagnoseError(error);
-    log.error('signInWithEmailLink failed', error, {
+    const meta = {
       mappedCode: mapped.code,
       category: diag.category,
       rawCode: diag.rawCode,
       diagnosis: diag.diagnosis,
       url,
-    });
+    };
+    if (EXPECTED_OPERATIONAL_CODES.has(mapped.code)) {
+      log.warn('signInWithEmailLink failed', meta);
+    } else {
+      log.error('signInWithEmailLink failed', error, meta);
+    }
     return authErr(mapped.code, mapped.message, error);
   }
 }

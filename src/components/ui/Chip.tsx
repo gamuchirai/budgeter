@@ -1,4 +1,4 @@
-import type { ReactNode } from 'react';
+import { useState, type ReactNode } from 'react';
 import {
   Pressable,
   ScrollView,
@@ -41,6 +41,7 @@ export function Chip({
   accessibilityLabel,
   style,
 }: ChipProps) {
+  const [pressed, setPressed] = useState(false);
   const hasAvatar = Boolean(avatar);
   const backgroundColor = selected
     ? hasAvatar
@@ -57,7 +58,9 @@ export function Chip({
       accessibilityState={{ selected, disabled }}
       disabled={disabled}
       onPress={onPress}
-      style={({ pressed }) => [
+      onPressIn={() => setPressed(true)}
+      onPressOut={() => setPressed(false)}
+      style={[
         {
           minHeight: spacing.minTouch,
           minWidth: spacing.minTouch,
@@ -72,7 +75,7 @@ export function Chip({
           paddingLeft: hasAvatar ? spacing.sm : spacing.lg,
           paddingRight: spacing.lg,
           opacity: disabled ? 0.5 : pressed ? 0.9 : 1,
-          transform: pressed && !disabled ? [{ scale: motion.pressScale }] : undefined,
+          transform: [{ scale: pressed && !disabled ? motion.pressScale : 1 }],
         },
         style,
       ]}

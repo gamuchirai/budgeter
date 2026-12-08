@@ -1,4 +1,4 @@
-import { isValidElement, type ReactElement } from 'react';
+import { isValidElement, useState, type ReactElement } from 'react';
 import { Pressable, type StyleProp, type ViewStyle } from 'react-native';
 
 import { Icon, type IconName } from './Icon';
@@ -75,6 +75,7 @@ export function IconButton({
   accessibilityLabel,
   style,
 }: IconButtonProps) {
+  const [pressed, setPressed] = useState(false);
   const config = VARIANT_STYLES[variant];
   const pressScale = variant === 'fab' ? motion.fabPressScale : motion.pressScale;
 
@@ -85,14 +86,16 @@ export function IconButton({
       accessibilityState={{ disabled }}
       disabled={disabled}
       onPress={onPress}
-      style={({ pressed }) => [
+      onPressIn={() => setPressed(true)}
+      onPressOut={() => setPressed(false)}
+      style={[
         {
           minWidth: spacing.minTouch,
           minHeight: spacing.minTouch,
           alignItems: 'center',
           justifyContent: 'center',
           opacity: disabled ? 0.5 : pressed ? 0.9 : 1,
-          transform: pressed && !disabled ? [{ scale: pressScale }] : undefined,
+          transform: [{ scale: pressed && !disabled ? pressScale : 1 }],
         },
         config.container,
         style,

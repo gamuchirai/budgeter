@@ -9,27 +9,39 @@ rules_version = '2';
 //
 // Collection: users/{userId}
 // Document ID: Firebase Auth UID
-// Fields (Admin SDK writes only; owner-only get):
+// Fields (Client-side transactional create/delete; owner-only get, no list/update):
 //   - householdId: string (required, 1..128 chars)
 //   - memberId: string (required, 1..128 chars)
-//   - updatedAtMs: int (required)
+//   - updatedAtMs: int (required, >= 0)
+//   - serverUpdatedAt: timestamp (optional/serverTimestamp)
+//   - lastOutboxId: string | null (optional, 1..128 chars if string)
 //
 // Collection: invites/{inviteCode}
-// Document ID: 6-char uppercase invite code
-// Fields (Admin SDK writes only; all client access denied):
-//   - householdId: string (required)
-//   - createdByUserId: string (required)
-//   - updatedAtMs: int (required)
+// Document ID: 6-char uppercase invite code (^[ABCDEFGHJKLMNPQRSTUVWXYZ23456789]{6}$)
+// Fields (Client-side transactional create/update/delete; rate-limited auth get, no list):
+//   - householdId: string (required, 1..128 chars)
+//   - createdByUserId: string (required, 1..128 chars, == auth.uid on create)
+//   - updatedAtMs: int (required, >= 0)
+//   - serverUpdatedAt: timestamp (optional/serverTimestamp)
+//   - lastOutboxId: string | null (optional, 1..128 chars if string)
+//
+// Collection: joinRateLimits/{userId}
+// Document ID: Firebase Auth UID
+// Fields (Owner-only get/create/update; deleted only upon successful join/create):
+//   - failedAttempts: int (required, >= 1)
+//   - windowStartedAtMs: int (required, >= 0)
+//   - blockedUntilMs: int | null (required, >= 0 if int)
+//   - updatedAtMs: int (required, >= 0)
 //
 // Collection: households/{householdId}
 // Document ID: UUIDv4 string (1..128 chars)
-// Fields (Admin SDK creates; active admin updates client-editable fields):
+// Fields (Client-side transactional create; active admin updates settings or rotates invite code):
 //   - id: string (required, == householdId, immutable)
 //   - name: string (required, 1..60 chars)
 //   - baseCurrency: string (required, ^[A-Z]{3}$)
 //   - budgetResetDay: int (required, 1..31)
-//   - inviteCode: string (required, 6 chars, immutable by client)
-//   - inviteCodeUpdatedAtMs: int (required, >= 0, immutable by client)
+//   - inviteCode: string (required, 6 chars, rotated via transaction)
+//   - inviteCodeUpdatedAtMs: int (required, >= 0, updated on invite rotation)
 //   - createdAtMs: int (required, >= 0, immutable)
 //   - updatedAtMs: int (required, >= 0)
 //   - deletedAtMs: int | null (required)
@@ -38,7 +50,7 @@ rules_version = '2';
 //
 // Subcollection: households/{householdId}/members/{memberId}
 // Document ID: UUIDv4 string (1..128 chars)
-// Fields (Admin SDK creates/soft-deletes; active member updates own profile/prefs):
+// Fields (Client-side transactional create/soft-delete; active member updates own profile/prefs):
 //   - id: string (required, == memberId, immutable)
 //   - householdId: string (required, == householdId, immutable)
 //   - userId: string (required, Firebase Auth UID, immutable)
@@ -225,6 +237,40 @@ service cloud.firestore {
         get(/databases/$(database)/documents/households/$(householdId)/members/$(callerMemberId())).data.role == 'admin';
     }
 
+    function isValidInviteCode(code) {
+      return code is string && code.matches('^[ABCDEFGHJKLMNPQRSTUVWXYZ23456789]{6}$');
+    }
+
+    function isNotJoinRateLimited() {
+      let limitPath = /databases/$(database)/documents/joinRateLimits/$(request.auth.uid);
+      return !exists(limitPath) ||
+        get(limitPath).data.blockedUntilMs == null ||
+        request.time.toMillis() >= get(limitPath).data.blockedUntilMs;
+    }
+
+    function isActiveHouseholdAdminAfter(householdId) {
+      let userAfter = getAfter(/databases/$(database)/documents/users/$(request.auth.uid)).data;
+      let memberAfter = getAfter(/databases/$(database)/documents/households/$(householdId)/members/$(userAfter.memberId)).data;
+      return userAfter.householdId == householdId &&
+        isNonEmptyString(userAfter.memberId, 128) &&
+        memberAfter.userId == request.auth.uid &&
+        memberAfter.householdId == householdId &&
+        memberAfter.role == 'admin' &&
+        memberAfter.deletedAtMs == null;
+    }
+
+    function isCreatingHouseholdAdmin(householdId) {
+      let userPath = /databases/$(database)/documents/users/$(request.auth.uid);
+      let householdPath = /databases/$(database)/documents/households/$(householdId);
+      return isAuthenticated() &&
+        !exists(userPath) &&
+        !exists(householdPath) &&
+        existsAfter(userPath) &&
+        existsAfter(householdPath) &&
+        getAfter(householdPath).data.deletedAtMs == null &&
+        isActiveHouseholdAdminAfter(householdId);
+    }
+
     // Common timestamp, soft-delete, and sync metadata validation.
     function isValidSyncMetadata(data) {
       return data.createdAtMs is int &&
@@ -251,6 +297,49 @@ service cloud.firestore {
     // =========================================================================
     // Domain Validators (Used in both create and update where applicable)
     // =========================================================================
+
+    function isValidUserLookup(data) {
+      let allowedFields = [
+        'householdId', 'memberId', 'updatedAtMs', 'serverUpdatedAt', 'lastOutboxId'
+      ];
+      let requiredFields = ['householdId', 'memberId', 'updatedAtMs'];
+      return hasRequiredFields(data, requiredFields) &&
+        hasOnlyAllowedFields(data, allowedFields) &&
+        isNonEmptyString(data.householdId, 128) &&
+        isNonEmptyString(data.memberId, 128) &&
+        data.updatedAtMs is int &&
+        data.updatedAtMs >= 0 &&
+        (!('serverUpdatedAt' in data) || data.serverUpdatedAt is timestamp) &&
+        (!('lastOutboxId' in data) || data.lastOutboxId == null || isNonEmptyString(data.lastOutboxId, 128));
+    }
+
+    function isValidInvite(data) {
+      let allowedFields = [
+        'householdId', 'createdByUserId', 'updatedAtMs', 'serverUpdatedAt', 'lastOutboxId'
+      ];
+      let requiredFields = ['householdId', 'createdByUserId', 'updatedAtMs'];
+      return hasRequiredFields(data, requiredFields) &&
+        hasOnlyAllowedFields(data, allowedFields) &&
+        isNonEmptyString(data.householdId, 128) &&
+        isNonEmptyString(data.createdByUserId, 128) &&
+        data.updatedAtMs is int &&
+        data.updatedAtMs >= 0 &&
+        (!('serverUpdatedAt' in data) || data.serverUpdatedAt is timestamp) &&
+        (!('lastOutboxId' in data) || data.lastOutboxId == null || isNonEmptyString(data.lastOutboxId, 128));
+    }
+
+    function isValidJoinRateLimit(data) {
+      let fields = ['failedAttempts', 'windowStartedAtMs', 'blockedUntilMs', 'updatedAtMs'];
+      return hasRequiredFields(data, fields) &&
+        hasOnlyAllowedFields(data, fields) &&
+        data.failedAttempts is int &&
+        data.failedAttempts >= 1 &&
+        data.windowStartedAtMs is int &&
+        data.windowStartedAtMs >= 0 &&
+        (data.blockedUntilMs == null || (data.blockedUntilMs is int && data.blockedUntilMs >= 0)) &&
+        data.updatedAtMs is int &&
+        data.updatedAtMs >= 0;
+    }
 
     function isValidHousehold(data, householdId) {
       let allowedFields = [
@@ -467,53 +556,169 @@ service cloud.firestore {
     // Collection Rules
     // =========================================================================
 
-    // User lookup documents (Admin SDK writes only; owner-only get, no list).
+    // User lookup documents (Client-side transactional create/delete; owner-only get, no list/update).
     match /users/{userId} {
       allow get: if isOwner(userId);
-      allow list, create, update, delete: if false;
+      allow list, update: if false;
+      allow create: if isOwner(userId) &&
+        !exists(/databases/$(database)/documents/users/$(userId)) &&
+        isValidUserLookup(request.resource.data) &&
+        getAfter(/databases/$(database)/documents/households/$(request.resource.data.householdId)/members/$(request.resource.data.memberId)).data.userId == userId &&
+        getAfter(/databases/$(database)/documents/households/$(request.resource.data.householdId)/members/$(request.resource.data.memberId)).data.householdId == request.resource.data.householdId &&
+        getAfter(/databases/$(database)/documents/households/$(request.resource.data.householdId)/members/$(request.resource.data.memberId)).data.deletedAtMs == null;
+      allow delete: if isAuthenticated() &&
+        resource.data.householdId is string &&
+        resource.data.memberId is string &&
+        (isOwner(userId) || isHouseholdAdmin(resource.data.householdId)) &&
+        getAfter(/databases/$(database)/documents/households/$(resource.data.householdId)/members/$(resource.data.memberId)).data.deletedAtMs != null;
     }
 
-    // Invite code lookup documents (Admin SDK only; zero client access).
+    // Invite code lookup documents (Client-side transactional create/update/delete; rate-limited auth get, no list).
     match /invites/{inviteCode} {
-      allow read, write: if false;
+      allow get: if isAuthenticated() &&
+        isValidInviteCode(inviteCode) &&
+        isNotJoinRateLimited();
+      allow list: if false;
+      allow create: if isAuthenticated() &&
+        isValidInviteCode(inviteCode) &&
+        isValidInvite(request.resource.data) &&
+        request.resource.data.createdByUserId == request.auth.uid &&
+        getAfter(/databases/$(database)/documents/households/$(request.resource.data.householdId)).data.inviteCode == inviteCode &&
+        getAfter(/databases/$(database)/documents/households/$(request.resource.data.householdId)).data.deletedAtMs == null &&
+        isActiveHouseholdAdminAfter(request.resource.data.householdId);
+      allow update: if isAuthenticated() &&
+        isValidInvite(request.resource.data) &&
+        request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+          'updatedAtMs', 'serverUpdatedAt', 'lastOutboxId'
+        ]) &&
+        request.resource.data.updatedAtMs > resource.data.updatedAtMs &&
+        get(/databases/$(database)/documents/households/$(resource.data.householdId)).data.deletedAtMs == null &&
+        get(/databases/$(database)/documents/households/$(resource.data.householdId)).data.inviteCode == inviteCode;
+      allow delete: if isHouseholdAdmin(resource.data.householdId) &&
+        getAfter(/databases/$(database)/documents/households/$(resource.data.householdId)).data.inviteCode != inviteCode;
     }
 
-    // Per-UID join rate limiting documents (Admin SDK only; zero client access).
+    // Per-UID join rate limiting documents (Owner-only get/create/update; deleted upon joining/creating household).
     match /joinRateLimits/{userId} {
-      allow read, write: if false;
+      allow get: if isOwner(userId);
+      allow list: if false;
+      allow create: if isOwner(userId) &&
+        isValidJoinRateLimit(request.resource.data) &&
+        request.resource.data.failedAttempts == 1 &&
+        request.resource.data.blockedUntilMs == null;
+      allow update: if isOwner(userId) &&
+        isValidJoinRateLimit(request.resource.data) &&
+        (resource.data.blockedUntilMs == null || request.time.toMillis() >= resource.data.blockedUntilMs) &&
+        (
+          (
+            (
+              request.time.toMillis() - resource.data.windowStartedAtMs >= 900000 ||
+              (resource.data.blockedUntilMs != null && request.time.toMillis() >= resource.data.blockedUntilMs)
+            ) &&
+            request.resource.data.failedAttempts == 1 &&
+            request.resource.data.blockedUntilMs == null
+          ) ||
+          (
+            request.resource.data.windowStartedAtMs == resource.data.windowStartedAtMs &&
+            request.resource.data.failedAttempts == resource.data.failedAttempts + 1 &&
+            (
+              request.resource.data.failedAttempts < 5
+                ? request.resource.data.blockedUntilMs == null
+                : (request.resource.data.blockedUntilMs is int && request.resource.data.blockedUntilMs > request.time.toMillis())
+            )
+          )
+        );
+      allow delete: if isOwner(userId) &&
+        !exists(/databases/$(database)/documents/users/$(userId)) &&
+        existsAfter(/databases/$(database)/documents/users/$(userId));
     }
 
     // Household root tenant documents and subcollections.
     match /households/{householdId} {
       allow read: if isActiveHouseholdMember(householdId);
-      allow create, delete: if false;
-      allow update: if isHouseholdAdmin(householdId) &&
-        resource.data.deletedAtMs == null &&
-        request.resource.data.diff(resource.data).affectedKeys().hasOnly([
-          'name', 'baseCurrency', 'budgetResetDay',
-          'updatedAtMs', 'deletedAtMs', 'serverUpdatedAt', 'lastOutboxId'
-        ]) &&
+      allow delete: if false;
+      allow create: if isAuthenticated() &&
+        !exists(/databases/$(database)/documents/users/$(request.auth.uid)) &&
         isValidHousehold(request.resource.data, householdId) &&
-        isLwwOrIdempotentUpdate();
+        request.resource.data.deletedAtMs == null &&
+        isValidInviteCode(request.resource.data.inviteCode) &&
+        isActiveHouseholdAdminAfter(householdId) &&
+        getAfter(/databases/$(database)/documents/invites/$(request.resource.data.inviteCode)).data.householdId == householdId;
+      allow update: if (
+          isHouseholdAdmin(householdId) &&
+          resource.data.deletedAtMs == null &&
+          request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+            'name', 'baseCurrency', 'budgetResetDay',
+            'updatedAtMs', 'deletedAtMs', 'serverUpdatedAt', 'lastOutboxId'
+          ]) &&
+          isValidHousehold(request.resource.data, householdId) &&
+          isLwwOrIdempotentUpdate()
+        ) || (
+          isHouseholdAdmin(householdId) &&
+          resource.data.deletedAtMs == null &&
+          isValidHousehold(request.resource.data, householdId) &&
+          isLwwOrIdempotentUpdate() &&
+          request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+            'inviteCode', 'inviteCodeUpdatedAtMs', 'updatedAtMs', 'serverUpdatedAt', 'lastOutboxId'
+          ]) &&
+          request.resource.data.inviteCode != resource.data.inviteCode &&
+          isValidInviteCode(request.resource.data.inviteCode) &&
+          getAfter(/databases/$(database)/documents/invites/$(request.resource.data.inviteCode)).data.householdId == householdId &&
+          !existsAfter(/databases/$(database)/documents/invites/$(resource.data.inviteCode))
+        );
 
       match /members/{memberId} {
         allow read: if isActiveHouseholdMember(householdId);
-        allow create, delete: if false;
-        allow update: if isActiveHouseholdMember(householdId) &&
-          memberId == callerMemberId() &&
-          resource.data.deletedAtMs == null &&
-          request.resource.data.diff(resource.data).affectedKeys().hasOnly([
-            'displayName', 'avatarColor', 'alert80PctEnabled',
-            'billDueAlertsEnabled', 'updatedAtMs', 'serverUpdatedAt', 'lastOutboxId'
-          ]) &&
+        allow delete: if false;
+        allow create: if isAuthenticated() &&
+          !exists(/databases/$(database)/documents/users/$(request.auth.uid)) &&
           isValidMember(request.resource.data, householdId, memberId) &&
-          isLwwOrIdempotentUpdate();
+          request.resource.data.userId == request.auth.uid &&
+          request.resource.data.deletedAtMs == null &&
+          getAfter(/databases/$(database)/documents/users/$(request.auth.uid)).data.householdId == householdId &&
+          getAfter(/databases/$(database)/documents/users/$(request.auth.uid)).data.memberId == memberId &&
+          (
+            (
+              !exists(/databases/$(database)/documents/households/$(householdId)) &&
+              request.resource.data.role == 'admin' &&
+              getAfter(/databases/$(database)/documents/households/$(householdId)).data.deletedAtMs == null
+            ) ||
+            (
+              exists(/databases/$(database)/documents/households/$(householdId)) &&
+              request.resource.data.role == 'member' &&
+              get(/databases/$(database)/documents/households/$(householdId)).data.deletedAtMs == null &&
+              getAfter(/databases/$(database)/documents/invites/$(get(/databases/$(database)/documents/households/$(householdId)).data.inviteCode)).data.householdId == householdId &&
+              getAfter(/databases/$(database)/documents/invites/$(get(/databases/$(database)/documents/households/$(householdId)).data.inviteCode)).data.updatedAtMs == request.resource.data.createdAtMs
+            )
+          );
+        allow update: if (
+            isActiveHouseholdMember(householdId) &&
+            memberId == callerMemberId() &&
+            resource.data.deletedAtMs == null &&
+            request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+              'displayName', 'avatarColor', 'alert80PctEnabled',
+              'billDueAlertsEnabled', 'updatedAtMs', 'serverUpdatedAt', 'lastOutboxId'
+            ]) &&
+            isValidMember(request.resource.data, householdId, memberId) &&
+            isLwwOrIdempotentUpdate()
+          ) || (
+            (isHouseholdAdmin(householdId) || (isActiveHouseholdMember(householdId) && memberId == callerMemberId())) &&
+            resource.data.deletedAtMs == null &&
+            request.resource.data.deletedAtMs is int &&
+            request.resource.data.deletedAtMs >= 0 &&
+            request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+              'deletedAtMs', 'updatedAtMs', 'serverUpdatedAt', 'lastOutboxId'
+            ]) &&
+            isValidMember(request.resource.data, householdId, memberId) &&
+            isLwwOrIdempotentUpdate() &&
+            !existsAfter(/databases/$(database)/documents/users/$(resource.data.userId))
+          );
       }
 
       match /categories/{categoryId} {
         allow read: if isActiveHouseholdMember(householdId);
         allow delete: if false;
-        allow create: if isActiveHouseholdMember(householdId) &&
+        allow create: if (isActiveHouseholdMember(householdId) || isCreatingHouseholdAdmin(householdId)) &&
           isValidCategory(request.resource.data, householdId, categoryId);
         allow update: if isActiveHouseholdMember(householdId) &&
           resource.data.deletedAtMs == null &&

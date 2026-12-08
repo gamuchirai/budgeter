@@ -70,7 +70,7 @@ export default function OnboardingScreen() {
   const inviteCode = inviteCodeDraft ?? pendingInviteCode ?? '';
   const displayName = displayNameDraft ?? deriveDefaultDisplayName(authDisplayName, email);
 
-  if (status === 'bootstrapping') {
+  if (status === 'initializing' || status === 'bootstrapping') {
     return (
       <Screen contentContainerStyle={{ flex: 1, justifyContent: 'center' }}>
         <Card>

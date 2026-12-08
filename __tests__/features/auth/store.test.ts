@@ -209,7 +209,22 @@ describe('useAuthStore', () => {
 
     await useAuthStore.getState().retryBootstrap();
     expect(useAuthStore.getState().status).toBe('ready');
+    expect(useAuthStore.getState().isBusy).toBe(false);
     expect(mockSyncBootstrap).toHaveBeenCalledWith('h1', 'uid-1');
+  });
+
+  it('resets isBusy to false when retryBootstrap fails back to bootstrap_error', async () => {
+    mockEnsureAuthReady.mockResolvedValue(
+      ok({ currentUser: { uid: 'uid-1', email: 'a@b.com', displayName: 'Alex' } }),
+    );
+    mockGetUserLookup.mockRejectedValue(new Error('Still offline'));
+
+    await useAuthStore.getState().initialize();
+    expect(useAuthStore.getState().status).toBe('bootstrap_error');
+
+    await useAuthStore.getState().retryBootstrap();
+    expect(useAuthStore.getState().status).toBe('bootstrap_error');
+    expect(useAuthStore.getState().isBusy).toBe(false);
   });
 
   it('handles onMembershipRevoked mid-session by moving to needs_onboarding', async () => {
