@@ -20,6 +20,7 @@ _These are recommendations to keep your build orderly, not requirements. Skip an
 | 7 | Quick add sheet & activity ledger | Slice 2 | in-progress |
 | 8 | Monthly budgets & alerts | Slice 3 | in-progress |
 | 9 | Loans tracker & payment logging | Slice 4 | in-progress |
+| 13 | UI refinement & demo parity | Slice 4b | in-progress |
 | 10 | Receipt OCR & parser proxy | Slice 5 | planned |
 | 11 | Family hub & household settings | Slice 6 | planned |
 | 12 | Receipt cloud storage & bill reminders | Slice 7 | planned |
@@ -143,6 +144,21 @@ Add the `Loans & Debt` screen with remaining principal, payoff percentage, `Due 
 - [ ] Verify it: `/check verify loans tracker & payment logging`
 - [ ] Test it: `/test loans tracker & payment logging`
 Spec [0008](../specs/0008-loans-tracker-payment-logging/index.md) · code in `src/`, `design.md`
+
+## Slice 4b: UI refinement & demo parity
+
+### 13. UI refinement & demo parity · in-progress
+Audit safe area zones, layout, spacing, and the elevated `+` FAB across all built screens and sheets, bringing visual parity with `Hearth - Family Finance Prototype.html`.
+**Done when:** every built screen respects device safe area insets (notch, status bar, home indicator, and bottom bar clearance) and matches `Hearth - Family Finance Prototype.html` in layout, spacing, and FAB geometry.
+- [x] Design it (spec): `/architect ui refinement & demo parity`
+- [x] Build it: `/develop ui refinement & demo parity`
+  - [x] Shared navigation clearance, glass bar floor, FAB geometry, and header sizing (AC-1 to AC-4)
+  - [x] Apply clearance and token spacing across tabs and FamilyHub (AC-1, AC-4, AC-6)
+  - [x] Apply safe areas and keyboard reachability to overlays and routes (AC-5, AC-6)
+  - [x] Add responsive layout and inset tests across iOS and Android (AC-1 to AC-6)
+- [ ] Verify it: `/check verify ui refinement & demo parity`
+- [ ] Test it: `/test ui refinement & demo parity`
+Spec [0010](../specs/0010-ui-refinement-demo-parity/index.md) · code in `src/`, `design.md`
 
 ## Slice 5: Receipt OCR & parser proxy
 
