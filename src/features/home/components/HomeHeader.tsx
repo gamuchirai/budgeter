@@ -42,6 +42,7 @@ export function HomeHeader({
         alignItems: 'flex-start',
         justifyContent: 'space-between',
         gap: spacing.md,
+        minHeight: spacing.screenHeaderMinHeight,
       }}
     >
       <View style={{ flex: 1, minWidth: 0, alignItems: 'flex-start' }}>

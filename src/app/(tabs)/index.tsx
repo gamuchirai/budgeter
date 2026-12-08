@@ -11,6 +11,7 @@ import {
   Screen,
   Toast,
 } from '@/components/ui';
+import { useTabBarClearance } from '@/components/navigation/HearthTabBar';
 import { dismissLoanReminder } from '@/features/home/actions';
 import { HomeHeader } from '@/features/home/components/HomeHeader';
 import { LoanReminderBanner } from '@/features/home/components/LoanReminderBanner';
@@ -22,8 +23,13 @@ import { useAppStore } from '@/store/app-store';
 import { colors, radii, spacing } from '@/theme/tokens';
 
 function HomeLoadingSkeleton() {
+  const tabBarClearance = useTabBarClearance();
+
   return (
-    <Screen edges={['top']} contentContainerStyle={{ paddingBottom: 120, gap: spacing.lg }}>
+    <Screen
+      edges={['top']}
+      contentContainerStyle={{ paddingBottom: tabBarClearance, gap: spacing.lg }}
+    >
       <View
         testID="home-loading-skeleton"
         style={{ gap: spacing.lg, paddingTop: spacing.sm }}
@@ -85,6 +91,7 @@ function HomeLoadingSkeleton() {
 
 export default function HomeDashboardScreen() {
   const router = useRouter();
+  const tabBarClearance = useTabBarClearance();
   const { loadState, snapshot, error, refreshing, refresh, retry } = useHomeDashboard();
 
   const selectedPeriodOffset = useAppStore((s) => s.selectedPeriodOffset);
@@ -101,7 +108,14 @@ export default function HomeDashboardScreen() {
 
   if (loadState === 'validation_error') {
     return (
-      <Screen edges={['top']} contentContainerStyle={{ flex: 1, justifyContent: 'center' }}>
+      <Screen
+        edges={['top']}
+        contentContainerStyle={{
+          flex: 1,
+          justifyContent: 'center',
+          paddingBottom: tabBarClearance,
+        }}
+      >
         <Card testID="home-validation-error" style={{ alignItems: 'center', gap: spacing.md }}>
           <Icon name="alertCircle" size={32} color={colors.coral} />
           <AppText variant="title" style={{ textAlign: 'center' }}>
@@ -118,7 +132,14 @@ export default function HomeDashboardScreen() {
 
   if (loadState === 'error') {
     return (
-      <Screen edges={['top']} contentContainerStyle={{ flex: 1, justifyContent: 'center' }}>
+      <Screen
+        edges={['top']}
+        contentContainerStyle={{
+          flex: 1,
+          justifyContent: 'center',
+          paddingBottom: tabBarClearance,
+        }}
+      >
         <Card testID="home-sqlite-error" style={{ alignItems: 'center', gap: spacing.md }}>
           <Icon name="databaseZap" size={32} color={colors.coral} />
           <AppText variant="title" style={{ textAlign: 'center' }}>
@@ -135,7 +156,14 @@ export default function HomeDashboardScreen() {
 
   if (!snapshot) {
     return (
-      <Screen edges={['top']} contentContainerStyle={{ flex: 1, justifyContent: 'center' }}>
+      <Screen
+        edges={['top']}
+        contentContainerStyle={{
+          flex: 1,
+          justifyContent: 'center',
+          paddingBottom: tabBarClearance,
+        }}
+      >
         <Card testID="home-empty-household" style={{ alignItems: 'center', gap: spacing.md }}>
           <Icon name="users" size={32} color={colors.brand} />
           <AppText variant="title" style={{ textAlign: 'center' }}>
@@ -171,7 +199,7 @@ export default function HomeDashboardScreen() {
       <Screen
         scroll
         edges={['top']}
-        contentContainerStyle={{ paddingBottom: 120, gap: spacing.lg }}
+        contentContainerStyle={{ paddingBottom: tabBarClearance, gap: spacing.lg }}
         scrollProps={{
           refreshControl: (
             <RefreshControl

@@ -50,6 +50,21 @@ const FAB_SIZE = 60;
 const FAB_BORDER_WIDTH = 4;
 const FAB_CENTER_SPACER = 72;
 
+export function getTabBarClearance(bottomInset: number): number {
+  return (
+    spacing.navBase +
+    Math.max(bottomInset, spacing.navMinBottom) +
+    spacing.navFabProtrusion +
+    spacing.md
+  );
+}
+
+/** Dynamic scroll clearance for content beneath the floating tab bar and FAB. */
+export function useTabBarClearance(): number {
+  const insets = useSafeAreaInsets();
+  return getTabBarClearance(insets.bottom);
+}
+
 /**
  * Four-tab `GlassBar` navigation bar with a floating centered `+` action
  * button inside a `pointerEvents="box-none"` wrapper so touches and shadows
@@ -155,14 +170,16 @@ export function HearthTabBar({
 
   return (
     <View
+      testID="hearth-tab-bar"
       pointerEvents="box-none"
       style={{
         position: 'absolute',
         left: 0,
         right: 0,
         bottom: 0,
-        height: barHeight + 24,
+        height: barHeight + spacing.navFabProtrusion,
         justifyContent: 'flex-end',
+        zIndex: 1,
       }}
     >
       <GlassBar>
@@ -181,6 +198,7 @@ export function HearthTabBar({
       </GlassBar>
 
       <View
+        testID="fab-quick-add-container"
         pointerEvents="box-none"
         style={{
           position: 'absolute',
@@ -188,6 +206,7 @@ export function HearthTabBar({
           left: 0,
           right: 0,
           alignItems: 'center',
+          zIndex: 2,
         }}
       >
         <Pressable
@@ -205,6 +224,7 @@ export function HearthTabBar({
             alignItems: 'center',
             justifyContent: 'center',
             boxShadow: shadows.fab,
+            elevation: 10,
             transform: [{ scale: pressed ? 0.92 : 1 }],
           })}
         >

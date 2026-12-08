@@ -2,6 +2,7 @@ import { useMemo } from 'react';
 import { Pressable, RefreshControl, View } from 'react-native';
 
 import { AppText, Button, Card, Icon, PeriodPickerSheet, Screen } from '@/components/ui';
+import { useTabBarClearance } from '@/components/navigation/HearthTabBar';
 import { BudgetAlertBanner } from '@/features/budgets/components/BudgetAlertBanner';
 import { BudgetCategoryCard } from '@/features/budgets/components/BudgetCategoryCard';
 import { BudgetDetailSheet } from '@/features/budgets/components/BudgetDetailSheet';
@@ -17,6 +18,7 @@ import { colors, radii, spacing } from '@/theme/tokens';
  * threshold alerts, sequential CRUD modals, and previous-month copy.
  */
 export default function BudgetsScreen() {
+  const tabBarClearance = useTabBarClearance();
   const {
     loadState,
     snapshot,
@@ -53,7 +55,10 @@ export default function BudgetsScreen() {
 
   if (loadState === 'loading') {
     return (
-      <Screen edges={['top']} contentContainerStyle={{ paddingBottom: 120, gap: spacing.lg }}>
+      <Screen
+        edges={['top']}
+        contentContainerStyle={{ paddingBottom: tabBarClearance, gap: spacing.lg }}
+      >
         <View style={{ paddingTop: spacing.sm, gap: spacing.xs }}>
           <AppText variant="title">Monthly Budgets</AppText>
           <AppText variant="meta" tone="secondary">
@@ -75,7 +80,10 @@ export default function BudgetsScreen() {
 
   if (loadState === 'error' || loadState === 'validation_error') {
     return (
-      <Screen edges={['top']} contentContainerStyle={{ paddingBottom: 120, gap: spacing.lg }}>
+      <Screen
+        edges={['top']}
+        contentContainerStyle={{ paddingBottom: tabBarClearance, gap: spacing.lg }}
+      >
         <View style={{ paddingTop: spacing.sm }}>
           <AppText variant="title">Monthly Budgets</AppText>
         </View>
@@ -94,7 +102,10 @@ export default function BudgetsScreen() {
 
   if (!snapshot) {
     return (
-      <Screen edges={['top']} contentContainerStyle={{ paddingBottom: 120, gap: spacing.lg }}>
+      <Screen
+        edges={['top']}
+        contentContainerStyle={{ paddingBottom: tabBarClearance, gap: spacing.lg }}
+      >
         <View style={{ paddingTop: spacing.sm }}>
           <AppText variant="title">Monthly Budgets</AppText>
         </View>
@@ -118,7 +129,7 @@ export default function BudgetsScreen() {
     <Screen
       scroll
       edges={['top']}
-      contentContainerStyle={{ paddingBottom: 120, gap: spacing.md }}
+      contentContainerStyle={{ paddingBottom: tabBarClearance, gap: spacing.md }}
       scrollProps={{
         refreshControl: (
           <RefreshControl refreshing={refreshing} onRefresh={refresh} tintColor={colors.brand} />
@@ -133,6 +144,7 @@ export default function BudgetsScreen() {
           justifyContent: 'space-between',
           gap: spacing.sm,
           flexWrap: 'wrap',
+          minHeight: spacing.screenHeaderMinHeight,
         }}
       >
         <View style={{ flex: 1, minWidth: 0, gap: spacing.xs }}>

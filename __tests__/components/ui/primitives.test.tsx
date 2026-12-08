@@ -1,6 +1,7 @@
 /// <reference types="jest" />
 import { act, fireEvent, render, screen } from '@testing-library/react-native';
 import { Platform, StyleSheet } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import {
   AppText,
@@ -32,6 +33,7 @@ function flattenStyle(style: unknown) {
 
 describe('Hearth UI Primitives', () => {
   const originalPlatformOs = Platform.OS;
+  const defaultInsets = { top: 44, bottom: 34, left: 0, right: 0 };
 
   afterEach(() => {
     jest.useRealTimers();
@@ -39,6 +41,7 @@ describe('Hearth UI Primitives', () => {
       value: originalPlatformOs,
       configurable: true,
     });
+    jest.mocked(useSafeAreaInsets).mockReturnValue(defaultInsets);
   });
 
   describe('AppText', () => {
@@ -385,6 +388,26 @@ describe('Hearth UI Primitives', () => {
         elevation: 8,
         borderTopColor: colors.borderSubtle,
       });
+    });
+
+    it('floors GlassBar bottom padding at 16pt when the device reports zero', async () => {
+      jest.mocked(useSafeAreaInsets).mockReturnValue({
+        ...defaultInsets,
+        bottom: 0,
+      });
+
+      Object.defineProperty(Platform, 'OS', { value: 'ios', configurable: true });
+      await render(
+        <GlassBar>
+          <Icon name="home" />
+        </GlassBar>
+      );
+
+      expect(flattenStyle(screen.getByTestId('expo-blur-view').props.style)).toMatchObject({
+        height: spacing.navBase + spacing.navMinBottom,
+        paddingBottom: spacing.navMinBottom,
+      });
+      expect(spacing.navMinBottom).toBe(16);
     });
 
     // covers: AC-6

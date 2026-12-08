@@ -106,7 +106,9 @@ Typography sizes and line heights live in `AppText` via `src/theme/tokens.ts` JS
 | `cardCompactX` | `14` | Compact list `Card` horizontal padding |
 | `minTouch` | `44` | Minimum interactive touch target width and height |
 | `navBase` | `70` | Glass bar base height above bottom inset |
-| `navMinBottom` | `14` | Minimum glass bar bottom padding |
+| `navMinBottom` | `16` | Minimum glass bar bottom padding |
+| `navFabProtrusion` | `30` | Height of the center FAB above the glass bar |
+| `screenHeaderMinHeight` | `44` | Minimum shared screen header height |
 
 ### Radii scale
 
@@ -148,7 +150,7 @@ Shadows use React Native `style={{ boxShadow }}` strings directly (never NativeW
 
 ### Glass bar behavior
 
-`GlassBar` sizes its height to `70 + Math.max(insets.bottom, 14)` with a `1px` `#EAECF0` (`borderSubtle`) top border and bottom padding `Math.max(insets.bottom, 14)`. On iOS it renders `expo-blur` `BlurView` (`tint="light"`, `intensity={80}`) layered with `rgba(255, 255, 255, 0.45)` (`glassIosTint`). On Android it renders an elevated translucent `#FFFFFFE6` (`glassSurface`) surface with `elevation: 8`.
+`GlassBar` sizes its height to `70 + Math.max(insets.bottom, 16)` with a `1px` `#EAECF0` (`borderSubtle`) top border and bottom padding `Math.max(insets.bottom, 16)`. On iOS it renders `expo-blur` `BlurView` (`tint="light"`, `intensity={80}`) layered with `rgba(255, 255, 255, 0.45)` (`glassIosTint`). On Android it renders an elevated translucent `#FFFFFFE6` (`glassSurface`) surface with `elevation: 8`. The centered 60pt FAB protrudes 30pt and uses higher layering than the bar.
 
 ## Component and usage rules (do's and don'ts)
 
