@@ -91,7 +91,7 @@ export default function JoinByCodeDeepLinkScreen() {
               variant="primary"
               onPress={() => {
                 log.action('Go Home pressed from invite conflict screen');
-                router.replace('/');
+                router.replace('/(tabs)' as Href);
               }}
             />
             <Button
@@ -143,7 +143,7 @@ export default function JoinByCodeDeepLinkScreen() {
               variant="text"
               onPress={() => {
                 log.action('Go Home pressed from invalid invite screen');
-                router.replace('/');
+                router.replace('/(tabs)' as Href);
               }}
             />
           </View>

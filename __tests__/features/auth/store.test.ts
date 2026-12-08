@@ -12,7 +12,9 @@ const mockOnAuthStateChanged = jest.fn((_auth: unknown, _cb: (user: unknown) => 
   jest.fn(),
 );
 const mockGetUserLookup = jest.fn();
-const mockSyncBootstrap = jest.fn(async (_hid: string, _uid: string) => ok(undefined));
+const mockSyncBootstrap = jest.fn<Promise<Result<void, StorageError>>, [string, string]>(
+  async () => ok(undefined),
+);
 const mockSyncStartListeners = jest.fn(async (_hid: string, _uid: string) => ok(undefined));
 const mockSyncPullAndFlush = jest.fn(async (_hid: string, _uid: string) => ok(undefined));
 const mockSyncRecoverStale = jest.fn(() => 0);
@@ -311,5 +313,43 @@ describe('useAuthStore', () => {
     expect(mockClearPendingInviteCode).toHaveBeenCalled();
     expect(mockSyncBootstrap).toHaveBeenCalledWith('h-join', 'uid-2');
     expect(useAuthStore.getState().status).toBe('ready');
+  });
+
+  it('routes to bootstrap_error instead of needs_onboarding when bootstrap fails with PERMISSION_DENIED cause', async () => {
+    mockEnsureAuthReady.mockResolvedValueOnce(
+      ok({ currentUser: { uid: 'uid-1', email: 'a@b.com', displayName: 'Alex' } }),
+    );
+    mockGetUserLookup.mockResolvedValueOnce({ householdId: 'h1', memberId: 'm1' });
+    mockSyncBootstrap.mockResolvedValueOnce(
+      err({
+        code: 'PERMISSION_DENIED',
+        message: 'permission-denied',
+        cause: Object.assign(new Error('Missing or insufficient permissions.'), {
+          code: 'firestore/permission-denied',
+        }),
+      }),
+    );
+
+    await useAuthStore.getState().initialize();
+
+    expect(useAuthStore.getState().status).toBe('bootstrap_error');
+    expect(useAuthStore.getState().error?.code).toBe('PERMISSION_DENIED');
+  });
+
+  it('routes to needs_onboarding when bootstrap reports membership revoked without a Firestore error cause', async () => {
+    mockEnsureAuthReady.mockResolvedValueOnce(
+      ok({ currentUser: { uid: 'uid-1', email: 'a@b.com', displayName: 'Alex' } }),
+    );
+    mockGetUserLookup.mockResolvedValueOnce({ householdId: 'h1', memberId: 'm1' });
+    mockSyncBootstrap.mockResolvedValueOnce(
+      err({
+        code: 'PERMISSION_DENIED',
+        message: 'Household membership revoked.',
+      }),
+    );
+
+    await useAuthStore.getState().initialize();
+
+    expect(useAuthStore.getState().status).toBe('needs_onboarding');
   });
 });

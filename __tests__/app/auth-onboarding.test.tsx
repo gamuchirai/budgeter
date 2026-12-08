@@ -131,6 +131,31 @@ describe('Auth & Onboarding UI screens', () => {
     shareSpy.mockRestore();
   });
 
+  it('OnboardingScreen allows selecting reset day 31 and submits Create Household with day 31', async () => {
+    mockStoreState.status = 'needs_onboarding';
+    mockStoreState.createHousehold.mockClear();
+    await render(<OnboardingScreen />);
+
+    await fireEvent.changeText(screen.getByLabelText('Household name'), 'Month End Home');
+    const increaseButton = screen.getByLabelText('Increase reset day');
+    for (let i = 1; i < 31; i += 1) {
+      await fireEvent.press(increaseButton);
+    }
+
+    expect(screen.getByText('31')).toBeOnTheScreen();
+    expect(increaseButton).toBeDisabled();
+
+    await fireEvent.press(screen.getByRole('button', { name: 'Create Household' }));
+
+    expect(mockStoreState.createHousehold).toHaveBeenCalledWith({
+      name: 'Month End Home',
+      baseCurrency: 'USD',
+      budgetResetDay: 31,
+      displayName: 'Alex',
+      avatarColor: '#3B28CC',
+    });
+  });
+
   it('OnboardingScreen renders bootstrap_error recovery screen', async () => {
     mockStoreState.status = 'bootstrap_error';
     mockStoreState.error = { code: 'network_error', message: 'Connection lost' };
@@ -238,7 +263,7 @@ describe('Auth & Onboarding UI screens', () => {
     });
     await rerender(<MagicLinkScreen />);
     await waitFor(() => {
-      expect(mockReplace).toHaveBeenCalledWith('/');
+      expect(mockReplace).toHaveBeenCalledWith('/(tabs)');
     });
   });
 
@@ -376,7 +401,7 @@ describe('Auth & Onboarding UI screens', () => {
 
     await rerender(<MagicLinkScreen />);
     await waitFor(() => {
-      expect(mockReplace).toHaveBeenCalledWith('/');
+      expect(mockReplace).toHaveBeenCalledWith('/(tabs)');
     });
   });
 
@@ -394,6 +419,17 @@ describe('Auth & Onboarding UI screens', () => {
     await rerender(<JoinByCodeDeepLinkScreen />);
     expect(screen.getByText('Already in a household')).toBeOnTheScreen();
     await fireEvent.press(screen.getByText('Go Home'));
-    expect(mockReplace).toHaveBeenCalledWith('/');
+    expect(mockReplace).toHaveBeenCalledWith('/(tabs)');
+  });
+
+  it('OnboardingScreen redirects home and hides create/join forms when status is ready', async () => {
+    mockStoreState.status = 'ready';
+    await render(<OnboardingScreen />);
+
+    expect(screen.queryByText('Create Household')).toBeNull();
+    expect(screen.queryByText('Join Household')).toBeNull();
+    await waitFor(() => {
+      expect(mockReplace).toHaveBeenCalledWith('/(tabs)');
+    });
   });
 });

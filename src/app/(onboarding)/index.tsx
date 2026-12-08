@@ -1,4 +1,5 @@
-import { useState } from 'react';
+import { useRouter, type Href } from 'expo-router';
+import { useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, Pressable, Share, View } from 'react-native';
 
 import {
@@ -42,6 +43,7 @@ function deriveDefaultDisplayName(
 }
 
 export default function OnboardingScreen() {
+  const router = useRouter();
   const status = useAuthStore((s) => s.status);
   const email = useAuthStore((s) => s.email);
   const authDisplayName = useAuthStore((s) => s.displayName);
@@ -70,7 +72,18 @@ export default function OnboardingScreen() {
   const inviteCode = inviteCodeDraft ?? pendingInviteCode ?? '';
   const displayName = displayNameDraft ?? deriveDefaultDisplayName(authDisplayName, email);
 
-  if (status === 'initializing' || status === 'bootstrapping') {
+  const hasRedirectedRef = useRef(false);
+
+  useEffect(() => {
+    if (status === 'ready' && !hasRedirectedRef.current) {
+      hasRedirectedRef.current = true;
+      router.replace('/(tabs)' as Href);
+    } else if (status !== 'ready') {
+      hasRedirectedRef.current = false;
+    }
+  }, [status, router]);
+
+  if (status === 'initializing' || status === 'bootstrapping' || status === 'ready') {
     return (
       <Screen contentContainerStyle={{ flex: 1, justifyContent: 'center' }}>
         <Card>

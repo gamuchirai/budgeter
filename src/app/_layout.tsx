@@ -132,7 +132,7 @@ export default function RootLayout() {
     if (authStatus === 'ready') {
       if (rootSegment === '(auth)' || rootSegment === '(onboarding)') {
         log.state('Navigating to home route', { authStatus, from: segments });
-        router.replace('/');
+        router.replace('/(tabs)' as Href);
       }
     }
   }, [authStatus, segments, router]);

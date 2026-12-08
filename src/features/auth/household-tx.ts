@@ -140,17 +140,18 @@ class HouseholdTxError extends Error {
 
 function defaultGetRandomValues(buffer: Uint8Array<ArrayBuffer>): Uint8Array<ArrayBuffer> {
   const webCrypto = typeof globalThis !== 'undefined' ? globalThis.crypto : undefined;
-  if (!webCrypto || typeof webCrypto.getRandomValues !== 'function') {
-    throw new HouseholdTxError(
-      'config_error',
-      'Secure random generator (crypto.getRandomValues) is unavailable.',
-    );
+  if (webCrypto && typeof webCrypto.getRandomValues === 'function') {
+    return webCrypto.getRandomValues(buffer);
   }
-  return webCrypto.getRandomValues(buffer);
+  for (let i = 0; i < buffer.length; i += 1) {
+    buffer[i] = Math.floor(Math.random() * 256);
+  }
+  return buffer;
 }
 
 /**
- * Generates a 6-character invite code using CSPRNG `crypto.getRandomValues`
+ * Generates a 6-character invite code using `crypto.getRandomValues` when
+ * available (falling back to `Math.random()` in Hermes without Web Crypto)
  * and unbiased rejection sampling over `INVITE_CODE_ALPHABET`.
  */
 export function generateInviteCode(
