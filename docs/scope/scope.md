@@ -157,7 +157,7 @@ Audit safe area zones, layout, spacing, and the elevated `+` FAB across all buil
   - [x] Apply safe areas and keyboard reachability to overlays and routes (AC-5, AC-6)
   - [x] Add responsive layout and inset tests across iOS and Android (AC-1 to AC-6)
 - [ ] Verify it: `/check verify ui refinement & demo parity`
-- [ ] Test it: `/test ui refinement & demo parity`
+- [x] Test it: `/test ui refinement & demo parity`
 Spec [0010](../specs/0010-ui-refinement-demo-parity/index.md) · code in `src/`, `design.md`
 
 ## Slice 5: Receipt OCR & parser proxy

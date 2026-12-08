@@ -785,15 +785,15 @@ export function QuickAddSheet() {
                         accessibilityRole="button"
                         accessibilityLabel={label}
                         onPress={() => handleKeyPress(key)}
-                        style={({ pressed }) => ({
+                        style={{
                           flex: 1,
                           minHeight: 48,
                           minWidth: spacing.minTouch,
                           borderRadius: radii.input,
-                          backgroundColor: pressed ? colors.borderSubtle : colors.surfaceSubtle,
+                          backgroundColor: colors.surfaceSubtle,
                           alignItems: 'center',
                           justifyContent: 'center',
-                        })}
+                        }}
                       >
                         {isBackspace ? (
                           <Icon name="backspace" size={20} color={colors.textPrimary} />

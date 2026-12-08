@@ -91,7 +91,7 @@ export default function ActivityScreen() {
           accessibilityRole="button"
           accessibilityLabel={`${tx.title}, ${formattedAmount}`}
           onPress={() => openTransactionDetail(tx.id)}
-          style={({ pressed }) => ({
+          style={{
             minHeight: 56,
             flexDirection: 'row',
             alignItems: 'center',
@@ -99,11 +99,11 @@ export default function ActivityScreen() {
             paddingHorizontal: spacing.cardCompactX,
             paddingVertical: spacing.sm,
             marginBottom: spacing.xs,
-            backgroundColor: pressed ? colors.surfaceSubtle : colors.bgCard,
+            backgroundColor: colors.bgCard,
             borderRadius: radii.pillCard,
             borderWidth: 1,
             borderColor: colors.borderSubtle,
-          })}
+          }}
         >
           <View
             style={{

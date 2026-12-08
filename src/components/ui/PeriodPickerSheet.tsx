@@ -121,7 +121,7 @@ export function PeriodPickerSheet({
                     onSelect(period.offset);
                     onClose();
                   }}
-                  style={({ pressed }) => ({
+                  style={{
                     minHeight: 52,
                     borderRadius: radii.input,
                     paddingHorizontal: spacing.lg,
@@ -133,8 +133,7 @@ export function PeriodPickerSheet({
                     alignItems: 'center',
                     justifyContent: 'space-between',
                     gap: spacing.md,
-                    opacity: pressed ? 0.85 : 1,
-                  })}
+                  }}
                 >
                   <View style={{ flex: 1, minWidth: 0, gap: 2 }}>
                     <AppText

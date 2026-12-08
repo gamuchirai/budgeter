@@ -1,8 +1,9 @@
+import { useState } from 'react';
 import { Pressable, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { AppText, GlassBar, Icon, type IconName } from '@/components/ui';
-import { colors, radii, shadows, spacing } from '@/theme/tokens';
+import { colors, motion, shadows, spacing } from '@/theme/tokens';
 
 export interface BottomTabBarProps {
   readonly state: {
@@ -48,7 +49,94 @@ const TAB_META: Record<string, { readonly label: string; readonly icon: IconName
 
 const FAB_SIZE = 60;
 const FAB_BORDER_WIDTH = 4;
-const FAB_CENTER_SPACER = 72;
+
+interface TabBarButtonProps {
+  readonly routeName: string;
+  readonly label: string;
+  readonly icon: IconName;
+  readonly isFocused: boolean;
+  readonly onPress: () => void;
+  readonly onLongPress: () => void;
+}
+
+function TabBarButton({
+  routeName,
+  label,
+  icon,
+  isFocused,
+  onPress,
+  onLongPress,
+}: TabBarButtonProps) {
+  const [pressed, setPressed] = useState(false);
+  const tintColor = isFocused ? colors.brand : colors.textSecondary;
+
+  return (
+    <Pressable
+      accessibilityRole="tab"
+      accessibilityState={{ selected: isFocused }}
+      accessibilityLabel={label}
+      testID={`tab-${routeName}`}
+      onPress={onPress}
+      onLongPress={onLongPress}
+      onPressIn={() => setPressed(true)}
+      onPressOut={() => setPressed(false)}
+      style={{
+        flex: 1,
+        minWidth: spacing.minTouch,
+        minHeight: spacing.minTouch,
+        alignItems: 'center',
+        justifyContent: 'center',
+        gap: 2,
+        opacity: pressed ? 0.7 : 1,
+      }}
+    >
+      <Icon name={icon} size={22} color={tintColor} />
+      <AppText
+        variant="micro"
+        weight="semibold"
+        numberOfLines={1}
+        style={{ color: tintColor }}
+      >
+        {label}
+      </AppText>
+    </Pressable>
+  );
+}
+
+interface QuickAddFabProps {
+  readonly onPress: () => void;
+}
+
+function QuickAddFab({ onPress }: QuickAddFabProps) {
+  const [pressed, setPressed] = useState(false);
+
+  return (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel="Quick add transaction"
+      testID="fab-quick-add"
+      hitSlop={spacing.md}
+      onPress={onPress}
+      onPressIn={() => setPressed(true)}
+      onPressOut={() => setPressed(false)}
+      style={{
+        width: FAB_SIZE,
+        height: FAB_SIZE,
+        borderRadius: FAB_SIZE / 2,
+        backgroundColor: colors.brand,
+        borderWidth: FAB_BORDER_WIDTH,
+        borderColor: colors.bgCanvas,
+        alignItems: 'center',
+        justifyContent: 'center',
+        boxShadow: shadows.fab,
+        elevation: 10,
+        transform: [{ scale: pressed ? motion.fabPressScale : 1 }],
+      }}
+    >
+      <Icon name="plus" size={28} color={colors.textInverse} />
+    </Pressable>
+  );
+}
 
 export function getTabBarClearance(bottomInset: number): number {
   return (
@@ -134,49 +222,24 @@ export function HearthTabBar({
       }
     };
 
-    const tintColor = isFocused ? colors.brand : colors.textSecondary;
-
     return (
-      <Pressable
+      <TabBarButton
         key={route.key}
-        accessibilityRole="tab"
-        accessibilityState={{ selected: isFocused }}
-        accessibilityLabel={meta.label}
-        testID={`tab-${route.name}`}
+        routeName={route.name}
+        label={meta.label}
+        icon={meta.icon}
+        isFocused={isFocused}
         onPress={onPress}
         onLongPress={onLongPress}
-        style={({ pressed }) => ({
-          flex: 1,
-          minWidth: spacing.minTouch,
-          minHeight: spacing.minTouch,
-          alignItems: 'center',
-          justifyContent: 'center',
-          gap: spacing.xs,
-          opacity: pressed ? 0.7 : 1,
-        })}
-      >
-        <Icon name={meta.icon} size={22} color={tintColor} />
-        <AppText
-          variant="micro"
-          weight="semibold"
-          numberOfLines={1}
-          style={{ color: tintColor }}
-        >
-          {meta.label}
-        </AppText>
-      </Pressable>
+      />
     );
   };
 
   return (
     <View
       testID="hearth-tab-bar"
-      pointerEvents="box-none"
+      pointerEvents="auto"
       style={{
-        position: 'absolute',
-        left: 0,
-        right: 0,
-        bottom: 0,
         height: barHeight + spacing.navFabProtrusion,
         justifyContent: 'flex-end',
         zIndex: 1,
@@ -188,48 +251,27 @@ export function HearthTabBar({
             flex: 1,
             flexDirection: 'row',
             alignItems: 'center',
-            justifyContent: 'space-between',
           }}
         >
           {leftRoutes.map((route, idx) => renderTabButton(route, idx))}
-          <View style={{ width: FAB_CENTER_SPACER }} pointerEvents="none" />
+          <View style={{ flex: 1, minWidth: FAB_SIZE }} pointerEvents="none" />
           {rightRoutes.map((route, idx) => renderTabButton(route, idx + 2))}
         </View>
       </GlassBar>
 
       <View
         testID="fab-quick-add-container"
-        pointerEvents="box-none"
         style={{
           position: 'absolute',
           top: 0,
-          left: 0,
-          right: 0,
-          alignItems: 'center',
+          alignSelf: 'center',
+          width: FAB_SIZE,
+          height: FAB_SIZE,
           zIndex: 2,
+          elevation: 10,
         }}
       >
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel="Quick add transaction"
-          testID="fab-quick-add"
-          onPress={onPressQuickAdd}
-          style={({ pressed }) => ({
-            width: FAB_SIZE,
-            height: FAB_SIZE,
-            borderRadius: radii.full,
-            backgroundColor: colors.brand,
-            borderWidth: FAB_BORDER_WIDTH,
-            borderColor: colors.bgCanvas,
-            alignItems: 'center',
-            justifyContent: 'center',
-            boxShadow: shadows.fab,
-            elevation: 10,
-            transform: [{ scale: pressed ? 0.92 : 1 }],
-          })}
-        >
-          <Icon name="plus" size={26} color={colors.textInverse} />
-        </Pressable>
+        <QuickAddFab onPress={onPressQuickAdd} />
       </View>
     </View>
   );

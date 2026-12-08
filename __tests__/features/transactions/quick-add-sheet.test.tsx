@@ -168,6 +168,40 @@ describe('QuickAddSheet', () => {
     expect(useAppStore.getState().toastMessage).toBe('Saved to Activity');
   });
 
+  it('switches to income and creates the transaction with an income category', async () => {
+    const incomeCat = {
+      ...expenseCat,
+      id: 'c-income',
+      name: 'Salary',
+      kind: 'income',
+      icon: '💰',
+    };
+    mockListActiveCategories.mockReturnValue(ok([expenseCat, incomeCat]));
+    mockGetLatestCategory.mockReturnValue(ok('c-income'));
+    useAppStore.getState().openQuickAddCreate('expense');
+
+    await render(<QuickAddSheet />);
+
+    await fireEvent.press(await screen.findByText('Income'));
+    await fireEvent.press(screen.getByText('+25'));
+    await fireEvent.press(screen.getByText('Save Income'));
+
+    expect(mockCreateTransaction).toHaveBeenCalledWith(
+      expect.objectContaining({
+        householdId: 'h1',
+        actorMemberId: 'm1',
+        memberId: 'm1',
+        type: 'income',
+        categoryId: 'c-income',
+        amountCents: 2500,
+        title: 'Salary',
+        note: null,
+      }),
+    );
+    expect(useAppStore.getState().isQuickAddOpen).toBe(false);
+    expect(useAppStore.getState().toastMessage).toBe('Saved to Activity');
+  });
+
   it('shows Enter an amount first on $0 Save without closing', async () => {
     useAppStore.getState().openQuickAddCreate('expense');
     await render(<QuickAddSheet />);
@@ -365,5 +399,22 @@ describe('QuickAddSheet', () => {
 
     expect(await screen.findByText('Add an active loan in Loans first')).toBeOnTheScreen();
     expect(screen.getByLabelText('Save Payment')).toBeDisabled();
+  });
+
+  // covers: AC-5, AC-6
+  it('renders keypad buttons with plain style objects and >= 44pt touch targets', async () => {
+    const { StyleSheet } = require('react-native');
+    useAppStore.getState().openQuickAdd();
+    await render(<QuickAddSheet />);
+
+    const digitBtn = await screen.findByRole('button', { name: '5' });
+    const backspaceBtn = screen.getByRole('button', { name: 'Backspace' });
+
+    for (const btn of [digitBtn, backspaceBtn]) {
+      expect(typeof btn.props.style).not.toBe('function');
+      const style = StyleSheet.flatten(btn.props.style) as Record<string, unknown>;
+      expect(Number(style.minHeight)).toBeGreaterThanOrEqual(44);
+      expect(Number(style.minWidth)).toBeGreaterThanOrEqual(44);
+    }
   });
 });

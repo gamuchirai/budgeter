@@ -1,3 +1,4 @@
+import { useState } from 'react';
 import { Pressable, View } from 'react-native';
 
 import { AppText, Badge, Card, ProgressBar } from '@/components/ui';
@@ -16,6 +17,7 @@ export interface BudgetCategoryCardProps {
  * color-coded `ProgressBar`, integer `% used`, and status badge/readout.
  */
 export function BudgetCategoryCard({ item, currencyCode, onPress }: BudgetCategoryCardProps) {
+  const [pressed, setPressed] = useState(false);
   const spentFormatted = formatCurrencyCents(item.spentCents, currencyCode);
   const limitFormatted = formatCurrencyCents(item.limitCents, currencyCode);
   const zeroLeftFormatted = formatCurrencyCents(0, currencyCode);
@@ -66,9 +68,11 @@ export function BudgetCategoryCard({ item, currencyCode, onPress }: BudgetCatego
   return (
     <Pressable
       onPress={onPress}
+      onPressIn={() => setPressed(true)}
+      onPressOut={() => setPressed(false)}
       accessibilityRole="button"
       accessibilityLabel={`${item.category.name} budget, ${item.percentUsed}% used, ${spentFormatted} of ${limitFormatted}`}
-      style={({ pressed }) => ({ opacity: pressed ? 0.88 : 1 })}
+      style={{ opacity: pressed ? 0.88 : 1 }}
     >
       <Card style={{ gap: spacing.md }}>
         <View style={{ flexDirection: 'row', alignItems: 'center', gap: spacing.md }}>
