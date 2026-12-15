@@ -1,3 +1,4 @@
+import * as Crashlytics from '@react-native-firebase/crashlytics';
 import { createLogger, diagnoseError } from '@/lib/logger';
 
 describe('createLogger', () => {
@@ -189,6 +190,109 @@ describe('createLogger', () => {
     expect(deepPayload.a.b.c.d.e).toBe('[MaxDepth]');
 
     expect(() => log.error('Hostile object', hostile)).not.toThrow();
+  });
+
+  it('masks expanded sensitive keys and scrubs emails, phones, and cards in release strings', () => {
+    globalWithDev.__DEV__ = false;
+    const log = createLogger('transactions');
+
+    const err = Object.assign(
+      new Error('Failed for alex@example.com card 4111 1111 1111 1111 phone (555) 234-5678'),
+      { code: 'ERR_SAVE' },
+    );
+
+    log.error(
+      'Save failed for user@hearth.app +1 555-867-5309',
+      err,
+      {
+        spentCents: 4500,
+        displayName: 'Alex Miller',
+        title: 'Groceries',
+        description: 'Weekly shop',
+        lineItems: [{ name: 'Milk' }],
+        lineItemsJson: '[]',
+        userId: 'user-123',
+        uid: 'uid-456',
+      },
+    );
+
+    expect(errorSpy).toHaveBeenCalledTimes(1);
+    const [prefix, payload] = errorSpy.mock.calls[0] as [string, Record<string, unknown>];
+    expect(prefix).toBe('[transactions][error] Save failed for [REDACTED] [REDACTED]');
+    expect(payload.spentCents).toBe('[REDACTED]');
+    expect(payload.displayName).toBe('[REDACTED]');
+    expect(payload.title).toBe('[REDACTED]');
+    expect(payload.description).toBe('[REDACTED]');
+    expect(payload.lineItems).toBe('[REDACTED]');
+    expect(payload.lineItemsJson).toBe('[REDACTED]');
+    expect(payload.userId).toBe('[REDACTED]');
+    expect(payload.uid).toBe('[REDACTED]');
+    expect(payload.error).toEqual({
+      name: 'Error',
+      code: 'ERR_SAVE',
+      message: 'Failed for [REDACTED] card [REDACTED] phone [REDACTED]',
+    });
+  });
+
+  it('forwards sanitized errors to Crashlytics only in release builds and never throws', () => {
+    const mockGetCrashlytics = Crashlytics.getCrashlytics as jest.Mock;
+    const mockLog = Crashlytics.log as jest.Mock;
+    const mockRecordError = Crashlytics.recordError as jest.Mock;
+
+    mockGetCrashlytics.mockClear();
+    mockLog.mockClear();
+    mockRecordError.mockClear();
+
+    const log = createLogger('sync');
+
+    globalWithDev.__DEV__ = true;
+    log.error('Dev error', new Error('Should not forward'));
+    expect(mockGetCrashlytics).not.toHaveBeenCalled();
+    expect(mockLog).not.toHaveBeenCalled();
+    expect(mockRecordError).not.toHaveBeenCalled();
+
+    globalWithDev.__DEV__ = false;
+    log.warn('Release warning', { email: 'alex@example.com' });
+    expect(mockRecordError).not.toHaveBeenCalled();
+
+    const customErr = Object.assign(new Error('Sync failed for alex@example.com'), {
+      name: 'SyncError',
+      code: 'SYNC_TIMEOUT',
+    });
+    const longDetail = 'x'.repeat(1200);
+    log.error('Outbox flush failed', customErr, {
+      merchant: 'Secret Store',
+      amountCents: 9900,
+      oobCode: 'oob-secret',
+      detail: longDetail,
+    });
+
+    expect(mockGetCrashlytics).toHaveBeenCalledTimes(1);
+    expect(mockLog).toHaveBeenCalledTimes(1);
+    const loggedString = mockLog.mock.calls[0][1] as string;
+    expect(loggedString.length).toBeLessThanOrEqual(1024);
+    expect(loggedString.endsWith('...[truncated]')).toBe(true);
+    expect(loggedString).not.toContain('alex@example.com');
+    expect(loggedString).not.toContain('Secret Store');
+    expect(loggedString).not.toContain('9900');
+    expect(loggedString).not.toContain('oob-secret');
+
+    expect(mockRecordError).toHaveBeenCalledTimes(1);
+    const [, recordedErr, jsErrorName] = mockRecordError.mock.calls[0] as [
+      unknown,
+      Error & { code?: unknown },
+      string,
+    ];
+    expect(recordedErr).toBeInstanceOf(Error);
+    expect(recordedErr.name).toBe('SyncError');
+    expect(recordedErr.code).toBe('SYNC_TIMEOUT');
+    expect(recordedErr.message).toBe('Sync failed for [REDACTED]');
+    expect(jsErrorName).toBe('SyncError');
+
+    mockRecordError.mockImplementationOnce(() => {
+      throw new Error('Crashlytics native failure');
+    });
+    expect(() => log.error('Resilient error', new Error('Boom'))).not.toThrow();
   });
 });
 

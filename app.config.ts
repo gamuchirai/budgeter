@@ -55,6 +55,15 @@ export default ({ config }: ConfigContext): ExpoConfig => ({
   icon: './assets/images/icon.png',
   scheme: 'hearth',
   userInterfaceStyle: 'light',
+  updates: {
+    url: 'https://u.expo.dev/43a0ff6f-7cb2-4110-9f78-dfe1c09aabb8',
+    enabled: true,
+    checkAutomatically: 'ON_LOAD',
+    fallbackToCacheTimeout: 0,
+  },
+  runtimeVersion: {
+    policy: 'appVersion',
+  },
   ios: {
     supportsTablet: false,
     bundleIdentifier: 'com.hearth.family',
@@ -121,7 +130,25 @@ export default ({ config }: ConfigContext): ExpoConfig => ({
     'expo-apple-authentication',
     '@react-native-firebase/app',
     '@react-native-firebase/auth',
+    '@react-native-firebase/crashlytics',
     '@react-native-google-signin/google-signin',
+    [
+      'expo-image-picker',
+      {
+        photosPermission:
+          'Allow Hearth to access your photo library to attach receipt images.',
+        cameraPermission: 'Allow Hearth to access your camera to scan receipts.',
+        microphonePermission: false,
+      },
+    ],
+    [
+      'expo-notifications',
+      {
+        icon: './assets/images/android-icon-monochrome.png',
+        color: '#3B28CC',
+        enableRemoteNotifications: false,
+      },
+    ],
     [
       'react-native-vision-camera',
       {

@@ -72,13 +72,13 @@ Spec [0002](../specs/0002-design-system-ui-foundation/index.md) · code in `desi
 Freeze all remaining native dependencies from Specs `0012` and `0013` plus `expo-updates`, `@react-native-firebase/crashlytics`, and `expo-haptics` into one EAS binary with OTA update channels, sanitized Crashlytics release logging, and `FamilyHub` version readout.
 **Done when:** all planned native packages and plugins are configured in `package.json`, `app.config.ts`, `eas.json`, and `firebase.json`, Crashlytics release forwarding and `FamilyHub` update readout are wired, and `lint`, `typecheck`, `jest`, and `expo-doctor` pass cleanly before your single EAS build.
 - [x] Design it (spec): `/architect native dependency freeze & OTA updates`
-- [ ] Build it: `/develop native dependency freeze & OTA updates`
-  - [ ] Install consolidated native packages, remove `@react-native-firebase/storage`, update `app.config.ts`, `eas.json`, `firebase.json`, and `jest.setup.ts` mocks (AC-1 to AC-4, AC-6)
-  - [ ] Wire `src/lib/crashlytics.ts` modular adapter and expanded PII scrubbing in `src/lib/logger.ts` with Jest tests (AC-4, AC-6)
-  - [ ] Add `src/features/updates/info.ts`, `FamilyHub` version/update footer, RNTL tests, and pass `lint`, `typecheck`, `jest`, and `expo-doctor` (AC-5, AC-6)
+- [x] Build it: `/develop native dependency freeze & OTA updates`
+  - [x] Install consolidated native packages, remove `@react-native-firebase/storage`, update `app.config.ts`, `eas.json`, `firebase.json`, and `jest.setup.ts` mocks (AC-1 to AC-4, AC-6)
+  - [x] Wire `src/lib/crashlytics.ts` modular adapter and expanded PII scrubbing in `src/lib/logger.ts` with Jest tests (AC-4, AC-6)
+  - [x] Add `src/features/updates/info.ts`, `FamilyHub` version/update footer, RNTL tests, and pass `lint`, `typecheck`, `jest`, and `expo-doctor` (AC-5, AC-6)
 - [ ] Verify it: `/check verify native dependency freeze & OTA updates`
 - [ ] Test it: `/test native dependency freeze & OTA updates`
-Spec [0014](../specs/0014-ota-updates-native-dependency-lock.md) · code in `package.json`, `app.config.ts`, `eas.json`, `firebase.json`, `src/`
+Spec [0014](../specs/0014-ota-updates-native-dependency-lock/index.md) · code in `package.json`, `app.config.ts`, `eas.json`, `firebase.json`, `src/`
 
 ## Slice 1: Walking skeleton & home loop
 

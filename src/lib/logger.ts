@@ -1,3 +1,5 @@
+import { reportSanitizedErrorToCrashlytics } from './crashlytics';
+
 export type LogScope =
   | 'app'
   | 'auth'
@@ -39,9 +41,13 @@ const MAX_DEPTH_MARKER = '[MaxDepth]';
 const MAX_SERIALIZE_DEPTH = 4;
 
 const SENSITIVE_KEY_PATTERN =
-  /email|token|idtoken|oobcode|invitecode|password|secret|authorization|note|merchant|amountcents|amount_cents/i;
+  /email|token|idtoken|oobcode|invitecode|password|secret|authorization|note|merchant|cents$|displayname|title|description|lineitems|userid|uid/i;
 
 const URL_PATTERN = /(https?:\/\/|hearth:\/\/|exp\+hearth:\/\/)[^\s"'`<>]+/gi;
+const EMAIL_PATTERN = /[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}/g;
+const CARD_PATTERN = /(?<!\w)(?:\d[ -]*?){13,19}(?!\w)/g;
+const PHONE_PATTERN =
+  /(?<!\w)(?:(?:\+\d{1,3}[\s.-]?)?(?:\(\d{2,4}\)[\s.-]?|\d{3}[\s.-])\d{3}[\s.-]\d{4}|\+\d{7,15})(?!\w)/g;
 
 function isDevEnvironment(): boolean {
   if (typeof __DEV__ === 'boolean') {
@@ -88,6 +94,13 @@ function redactUrlsInString(input: string): string {
   return input.replace(URL_PATTERN, (match) => redactSingleUrl(match));
 }
 
+function scrubReleaseString(input: string): string {
+  return redactUrlsInString(input)
+    .replace(EMAIL_PATTERN, REDACTED)
+    .replace(CARD_PATTERN, REDACTED)
+    .replace(PHONE_PATTERN, REDACTED);
+}
+
 function extractErrorDetails(
   error: Error,
   isDev: boolean,
@@ -102,7 +115,7 @@ function extractErrorDetails(
   try {
     const record: Record<string, unknown> = {
       name: error.name || 'Error',
-      message: isDev ? error.message : redactUrlsInString(error.message),
+      message: isDev ? error.message : scrubReleaseString(error.message),
     };
 
     const errorRecord = error as unknown as Record<string, unknown>;
@@ -135,7 +148,7 @@ function sanitizeValue(
   }
 
   if (typeof value === 'string') {
-    return isDev ? value : redactUrlsInString(value);
+    return isDev ? value : scrubReleaseString(value);
   }
 
   if (typeof value === 'number' || typeof value === 'boolean') {
@@ -246,7 +259,7 @@ function emitLog(
       return;
     }
 
-    const safeMessage = isDev ? message : redactUrlsInString(message);
+    const safeMessage = isDev ? message : scrubReleaseString(message);
     const prefix = `[${scope}][${kind}] ${safeMessage}`;
     const payload = buildPayload(meta, error, isDev);
 
@@ -254,6 +267,14 @@ function emitLog(
       console[method](prefix, payload);
     } else {
       console[method](prefix);
+    }
+
+    if (!isDev && kind === 'error') {
+      reportSanitizedErrorToCrashlytics({
+        scope,
+        message: safeMessage,
+        payload,
+      });
     }
   } catch {
     // Logging must never throw or disrupt a user flow.
