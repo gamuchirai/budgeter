@@ -52,13 +52,15 @@ export const householdDocSchema = z.object({
   deletedAtMs: z.number().int().nonnegative().nullable(),
 });
 
-export const householdClientUpdatePayloadSchema = z.object({
-  name: z.string().min(1).max(60),
-  baseCurrency: currencyCodeSchema,
-  budgetResetDay: z.number().int().min(1).max(31),
-  updatedAtMs: z.number().int().nonnegative(),
-  deletedAtMs: z.number().int().nonnegative().nullable(),
-});
+export const householdClientUpdatePayloadSchema = z
+  .object({
+    name: z.string().min(1).max(60).optional(),
+    baseCurrency: currencyCodeSchema.optional(),
+    budgetResetDay: z.number().int().min(1).max(31).optional(),
+    updatedAtMs: z.number().int().nonnegative(),
+    deletedAtMs: z.number().int().nonnegative().nullable(),
+  })
+  .strict();
 
 export const memberDocSchema = z.object({
   id: uuidSchema,
@@ -74,13 +76,15 @@ export const memberDocSchema = z.object({
   deletedAtMs: z.number().int().nonnegative().nullable(),
 });
 
-export const memberClientUpdatePayloadSchema = z.object({
-  displayName: z.string().min(1).max(60),
-  avatarColor: hexColorSchema,
-  alert80PctEnabled: z.boolean(),
-  billDueAlertsEnabled: z.boolean(),
-  updatedAtMs: z.number().int().nonnegative(),
-});
+export const memberClientUpdatePayloadSchema = z
+  .object({
+    displayName: z.string().min(1).max(60).optional(),
+    avatarColor: hexColorSchema.optional(),
+    alert80PctEnabled: z.boolean().optional(),
+    billDueAlertsEnabled: z.boolean().optional(),
+    updatedAtMs: z.number().int().nonnegative(),
+  })
+  .strict();
 
 export const categoryDocSchema = z.object({
   id: uuidSchema,

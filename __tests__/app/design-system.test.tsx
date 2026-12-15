@@ -42,6 +42,63 @@ const mockPullAndFlush = jest.fn(async (_householdId: string, _uid: string) => (
   ok: true as const,
   value: undefined,
 }));
+const mockRetrySync = jest.fn(async () => undefined);
+
+jest.mock('../../src/features/family-hub/use-family-hub', () => ({
+  useFamilyHub: () => ({
+    loadState: 'ready',
+    snapshot: {
+      household: {
+        id: 'h1',
+        name: 'Miller Family',
+        baseCurrency: 'USD',
+        budgetResetDay: 1,
+        createdAtMs: 1,
+        updatedAtMs: 1,
+        deletedAtMs: null,
+      },
+      actor: {
+        id: 'm1',
+        householdId: 'h1',
+        userId: 'u1',
+        displayName: 'Alex',
+        avatarColor: '#34A853',
+        role: 'admin',
+        alert80PctEnabled: true,
+        billDueAlertsEnabled: true,
+        createdAtMs: 1,
+        updatedAtMs: 1,
+        deletedAtMs: null,
+      },
+      period: {
+        label: 'December',
+        rangeLabel: 'Dec 1 to Dec 31',
+        startMs: 1,
+        endMs: 2,
+      },
+      members: [],
+    },
+    error: null,
+    retry: jest.fn(),
+    copyInvite: jest.fn(),
+    shareInvite: jest.fn(),
+    openSettings: jest.fn(),
+    closeSettings: jest.fn(),
+    saveSettings: jest.fn(),
+    settingsVisible: false,
+    settingsError: null,
+    isCheckingCurrency: false,
+    freshPullSucceeded: false,
+    hasFinancialHistory: true,
+    isSavingSettings: false,
+    savePreference: jest.fn(),
+    savingPreference: null,
+    retrySync: mockRetrySync,
+    isRetryingSync: false,
+    signOut: jest.fn(),
+    isSigningOut: false,
+  }),
+}));
 
 jest.mock('../../src/features/sync/store', () => ({
   useSyncStore: (selector: (s: Record<string, unknown>) => unknown) =>
@@ -78,6 +135,7 @@ describe('Design system showcase route gating', () => {
   afterEach(() => {
     mockSyncStatus = 'idle';
     mockPullAndFlush.mockClear();
+    mockRetrySync.mockClear();
     Object.defineProperty(globalThis, '__DEV__', {
       value: originalDev,
       writable: true,
@@ -137,6 +195,6 @@ describe('Design system showcase route gating', () => {
     const retryBtn = screen.getByRole('button', { name: 'Retry Sync' });
     expect(retryBtn).toBeOnTheScreen();
     await fireEvent.press(retryBtn);
-    expect(mockPullAndFlush).toHaveBeenCalledWith('h1', 'u1');
+    expect(mockRetrySync).toHaveBeenCalledTimes(1);
   });
 });

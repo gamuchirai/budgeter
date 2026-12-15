@@ -150,8 +150,100 @@ describe('repositories and rollup queries (real SQLite)', () => {
     expect(outboxRows).toHaveLength(2);
     const householdPayload = JSON.parse(outboxRows[0].payloadJson) as Record<string, unknown>;
     expect(householdPayload).not.toHaveProperty('inviteCode');
+    expect(householdPayload).not.toHaveProperty('name');
+    expect(householdPayload).toHaveProperty('baseCurrency', 'EUR');
+    expect(householdPayload).toHaveProperty('budgetResetDay', 15);
     const memberPayload = JSON.parse(outboxRows[1].payloadJson) as Record<string, unknown>;
     expect(memberPayload).not.toHaveProperty('role');
+    expect(memberPayload).not.toHaveProperty('displayName');
+    expect(memberPayload).not.toHaveProperty('avatarColor');
+    expect(memberPayload).toHaveProperty('alert80PctEnabled', false);
+  });
+
+  it('blocks currency changes after active or outbox financial history while allowing reset days', () => {
+    const categoryId = generateUuid();
+    testDb.db
+      .insert(schema.categories)
+      .values({
+        id: categoryId,
+        householdId,
+        name: 'Food',
+        kind: 'expense',
+        icon: '🍽️',
+        colorToken: '#34A853',
+        isDefault: false,
+        sortOrder: 0,
+        createdAtMs: 1,
+        updatedAtMs: 1,
+        deletedAtMs: null,
+      })
+      .run();
+    testDb.db
+      .insert(schema.transactions)
+      .values({
+        id: generateUuid(),
+        householdId,
+        memberId: adminId,
+        createdByMemberId: adminId,
+        categoryId,
+        loanId: null,
+        type: 'expense',
+        amountCents: 1000,
+        title: 'Dinner',
+        note: null,
+        occurredAtMs: Date.now(),
+        hasReceipt: false,
+        createdAtMs: 1,
+        updatedAtMs: 1,
+        deletedAtMs: null,
+      })
+      .run();
+
+    const currencyResult = updateHouseholdSettings(
+      { householdId, actorMemberId: adminId, baseCurrency: 'EUR' },
+      testDb.db,
+    );
+    expect(currencyResult).toMatchObject({
+      ok: false,
+      error: { code: 'VALIDATION_ERROR' },
+    });
+
+    const resetResult = updateHouseholdSettings(
+      { householdId, actorMemberId: adminId, budgetResetDay: 10 },
+      testDb.db,
+    );
+    expect(resetResult).toMatchObject({ ok: true, value: { budgetResetDay: 10 } });
+
+    testDb.db
+      .update(schema.transactions)
+      .set({ deletedAtMs: Date.now() })
+      .run();
+    testDb.db
+      .insert(schema.syncOutbox)
+      .values({
+        id: generateUuid(),
+        entityType: 'transaction',
+        entityId: generateUuid(),
+        householdId,
+        op: 'delete',
+        payloadJson: JSON.stringify({ deletedAtMs: Date.now() }),
+        clientUpdatedAtMs: Date.now(),
+        attempts: 0,
+        status: 'failed',
+        lastError: 'offline',
+        nextRetryAtMs: null,
+        createdAtMs: Date.now(),
+      })
+      .run();
+
+    const outboxCurrencyResult = updateHouseholdSettings(
+      { householdId, actorMemberId: adminId, baseCurrency: 'GBP' },
+      testDb.db,
+    );
+    expect(outboxCurrencyResult).toMatchObject({
+      ok: false,
+      error: { code: 'VALIDATION_ERROR' },
+    });
   });
 
   it('enforces partial unique indexes while allowing recreation after soft delete', () => {

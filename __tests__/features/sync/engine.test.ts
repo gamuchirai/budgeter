@@ -191,6 +191,9 @@ describe('syncEngine and useSyncStore', () => {
     expect(ops.map((o) => o.entityType)).toEqual(['household', 'category', 'transaction']);
     expect(ops[0].mode).toBe('update');
     expect(ops[0].data).not.toHaveProperty('inviteCode');
+    expect(ops[0].data).toHaveProperty('name', 'Family Home');
+    expect(ops[0].data).not.toHaveProperty('baseCurrency');
+    expect(ops[0].data).not.toHaveProperty('budgetResetDay');
     expect(ops[2].data.title).toBe('Updated');
     expect(testDb.db.select().from(schema.syncOutbox).all()).toHaveLength(0);
     expect(useSyncStore.getState().syncStatus).toBe('idle');

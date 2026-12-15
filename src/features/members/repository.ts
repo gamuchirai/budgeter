@@ -100,22 +100,42 @@ export function updateMemberPreferences(
         updatedAtMs,
       };
 
+      const changedFields: Partial<
+        Pick<
+          MemberRow,
+          'displayName' | 'avatarColor' | 'alert80PctEnabled' | 'billDueAlertsEnabled'
+        >
+      > = {};
+      if (input.displayName !== undefined && input.displayName !== existing.displayName) {
+        changedFields.displayName = updated.displayName;
+      }
+      if (input.avatarColor !== undefined && input.avatarColor !== existing.avatarColor) {
+        changedFields.avatarColor = updated.avatarColor;
+      }
+      if (
+        input.alert80PctEnabled !== undefined &&
+        input.alert80PctEnabled !== existing.alert80PctEnabled
+      ) {
+        changedFields.alert80PctEnabled = updated.alert80PctEnabled;
+      }
+      if (
+        input.billDueAlertsEnabled !== undefined &&
+        input.billDueAlertsEnabled !== existing.billDueAlertsEnabled
+      ) {
+        changedFields.billDueAlertsEnabled = updated.billDueAlertsEnabled;
+      }
+
+      if (Object.keys(changedFields).length === 0) {
+        return ok(existing);
+      }
+
       tx.update(members)
-        .set({
-          displayName: updated.displayName,
-          avatarColor: updated.avatarColor,
-          alert80PctEnabled: updated.alert80PctEnabled,
-          billDueAlertsEnabled: updated.billDueAlertsEnabled,
-          updatedAtMs: updated.updatedAtMs,
-        })
+        .set({ ...changedFields, updatedAtMs: updated.updatedAtMs })
         .where(eq(members.id, existing.id))
         .run();
 
       const payload = memberClientUpdatePayloadSchema.parse({
-        displayName: updated.displayName,
-        avatarColor: updated.avatarColor,
-        alert80PctEnabled: updated.alert80PctEnabled,
-        billDueAlertsEnabled: updated.billDueAlertsEnabled,
+        ...changedFields,
         updatedAtMs: updated.updatedAtMs,
       });
 

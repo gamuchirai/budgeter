@@ -15,22 +15,11 @@ import {
 } from '@/components/ui';
 import { getAuthLinkOrigin } from '@/features/auth/auth-service';
 import { INVITE_CODE_REGEX, useAuthStore } from '@/features/auth/store';
+import { CURATED_CURRENCIES } from '@/lib/currencies';
 import { createLogger } from '@/lib/logger';
 import { avatarPalette, colors, radii, spacing } from '@/theme/tokens';
 
 const log = createLogger('onboarding');
-
-const CURATED_CURRENCIES = [
-  'USD',
-  'EUR',
-  'GBP',
-  'CAD',
-  'AUD',
-  'ZAR',
-  'MAD',
-  'JPY',
-  'INR',
-] as const;
 
 type OnboardingMode = 'create' | 'join';
 

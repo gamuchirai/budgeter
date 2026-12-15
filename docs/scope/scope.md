@@ -22,7 +22,7 @@ _These are recommendations to keep your build orderly, not requirements. Skip an
 | 9 | Loans tracker & payment logging | Slice 4 | in-progress |
 | 13 | UI refinement & demo parity | Slice 4b | in-progress |
 | 10 | Receipt OCR & parser proxy | Slice 5 | planned |
-| 11 | Family hub & household settings | Slice 6 | planned |
+| 11 | Family hub & household settings | Slice 6 | in-progress |
 | 12 | Receipt cloud storage & bill reminders | Slice 7 | planned |
 
 ## Foundations
@@ -169,10 +169,18 @@ Add the conditional `Scan receipt` trigger on `Expense` mode, camera viewfinder 
 
 ## Slice 6: Family hub & household settings
 
-### 11. Family hub & household settings · needs a decision
+### 11. Family hub & household settings · in-progress
 Connect the top right avatar stack on `Home` to `Family Hub`, displaying per member earned/spent totals, roles, invite code sharing, single base currency selection, budget reset day, and alert toggles.
 **Done when:** admins can copy or share household invite codes, switch the household currency or reset day, and save notification preferences synced across their session.
-- [ ] Design it (spec): `/architect family hub & household settings`
+- [x] Design it (spec): `/architect family hub & household settings`
+- [x] Build it: `/develop family hub & household settings`
+  - [x] Replace the temporary Family Hub with current period member totals and explicit read states (AC-1, AC-2, AC-9, AC-10)
+  - [x] Add admin invite actions and guarded household settings (AC-3 to AC-5, AC-7 to AC-10)
+  - [x] Add self only alert preferences and preserve offline sync behavior (AC-6 to AC-10)
+  - [x] Add repository, query, UI, accessibility, and failure coverage (AC-1 to AC-10)
+- [ ] Verify it: `/check verify family hub & household settings`
+- [ ] Test it: `/test family hub & household settings`
+Spec [0011](../specs/0011-family-hub-household-settings/index.md) · code in `src/`
 
 ## Slice 7: Receipt cloud storage & reminders
 

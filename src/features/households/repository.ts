@@ -1,9 +1,23 @@
-import { and, eq, isNull } from 'drizzle-orm';
+import { and, eq, inArray, isNull } from 'drizzle-orm';
 import { z } from 'zod';
 import { db, type HearthDatabase } from '../../db/client';
-import { households, members, type HouseholdRow } from '../../db/schema';
+import {
+  budgets,
+  households,
+  loans,
+  members,
+  receipts,
+  syncOutbox,
+  transactions,
+  type HouseholdRow,
+} from '../../db/schema';
 import { ok, storageErr, type Result, type StorageError } from '../../lib/result';
-import { enqueueOutbox, nextMonotonicTimestamp, toStorageFailure } from '../sync/outbox';
+import {
+  enqueueOutbox,
+  nextMonotonicTimestamp,
+  toStorageFailure,
+  type SqliteExecutor,
+} from '../sync/outbox';
 import { householdClientUpdatePayloadSchema } from '../sync/schemas';
 
 const updateHouseholdInputSchema = z.object({
@@ -20,6 +34,69 @@ const updateHouseholdInputSchema = z.object({
 });
 
 export type UpdateHouseholdInput = z.input<typeof updateHouseholdInputSchema>;
+
+function hasFinancialHistory(
+  householdId: string,
+  executor: SqliteExecutor,
+): boolean {
+  const activeFinancialRows = [
+    executor
+      .select({ id: transactions.id })
+      .from(transactions)
+      .where(and(eq(transactions.householdId, householdId), isNull(transactions.deletedAtMs)))
+      .limit(1)
+      .get(),
+    executor
+      .select({ id: budgets.id })
+      .from(budgets)
+      .where(and(eq(budgets.householdId, householdId), isNull(budgets.deletedAtMs)))
+      .limit(1)
+      .get(),
+    executor
+      .select({ id: loans.id })
+      .from(loans)
+      .where(and(eq(loans.householdId, householdId), isNull(loans.deletedAtMs)))
+      .limit(1)
+      .get(),
+    executor
+      .select({ id: receipts.id })
+      .from(receipts)
+      .where(and(eq(receipts.householdId, householdId), isNull(receipts.deletedAtMs)))
+      .limit(1)
+      .get(),
+  ];
+
+  if (activeFinancialRows.some(Boolean)) {
+    return true;
+  }
+
+  const financialOutboxRow = executor
+    .select({ id: syncOutbox.id })
+    .from(syncOutbox)
+    .where(
+      and(
+        eq(syncOutbox.householdId, householdId),
+        inArray(syncOutbox.entityType, ['transaction', 'budget', 'loan', 'receipt']),
+        inArray(syncOutbox.status, ['pending', 'in_flight', 'failed']),
+      ),
+    )
+    .limit(1)
+    .get();
+
+  return financialOutboxRow !== undefined;
+}
+
+/** Checks whether a household has active financial data or unsynced financial writes. */
+export function getHouseholdFinancialHistory(
+  householdId: string,
+  dbInstance: HearthDatabase = db,
+): Result<{ readonly hasFinancialHistory: boolean }, StorageError> {
+  try {
+    return ok({ hasFinancialHistory: hasFinancialHistory(householdId, dbInstance) });
+  } catch (cause) {
+    return toStorageFailure(cause, 'Failed to check household financial history');
+  }
+}
 
 /** Reads an active household row by ID from SQLite. */
 export function getHousehold(
@@ -87,6 +164,40 @@ export function updateHouseholdSettings(
       const nextBaseCurrency = input.baseCurrency ?? existing.baseCurrency;
       const nextBudgetResetDay = input.budgetResetDay ?? existing.budgetResetDay;
 
+      if (
+        input.baseCurrency !== undefined &&
+        input.baseCurrency !== existing.baseCurrency &&
+        hasFinancialHistory(input.householdId, tx)
+      ) {
+        return storageErr(
+          'VALIDATION_ERROR',
+          'Base currency cannot change after financial history exists.',
+        );
+      }
+
+      const changedFields: Partial<
+        Pick<HouseholdRow, 'name' | 'baseCurrency' | 'budgetResetDay'>
+      > = {};
+      if (input.name !== undefined && input.name !== existing.name) {
+        changedFields.name = nextName;
+      }
+      if (
+        input.baseCurrency !== undefined &&
+        input.baseCurrency !== existing.baseCurrency
+      ) {
+        changedFields.baseCurrency = nextBaseCurrency;
+      }
+      if (
+        input.budgetResetDay !== undefined &&
+        input.budgetResetDay !== existing.budgetResetDay
+      ) {
+        changedFields.budgetResetDay = nextBudgetResetDay;
+      }
+
+      if (Object.keys(changedFields).length === 0) {
+        return ok(existing);
+      }
+
       const updated: HouseholdRow = {
         ...existing,
         name: nextName,
@@ -96,19 +207,12 @@ export function updateHouseholdSettings(
       };
 
       tx.update(households)
-        .set({
-          name: updated.name,
-          baseCurrency: updated.baseCurrency,
-          budgetResetDay: updated.budgetResetDay,
-          updatedAtMs: updated.updatedAtMs,
-        })
+        .set({ ...changedFields, updatedAtMs: updated.updatedAtMs })
         .where(eq(households.id, existing.id))
         .run();
 
       const payload = householdClientUpdatePayloadSchema.parse({
-        name: updated.name,
-        baseCurrency: updated.baseCurrency,
-        budgetResetDay: updated.budgetResetDay,
+        ...changedFields,
         updatedAtMs: updated.updatedAtMs,
         deletedAtMs: updated.deletedAtMs,
       });
