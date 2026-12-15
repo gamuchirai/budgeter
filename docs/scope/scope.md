@@ -15,13 +15,14 @@ _These are recommendations to keep your build orderly, not requirements. Skip an
 | 2 | Coding standards & tooling | Foundation | planned |
 | 3 | Data model & local sync | Foundation | in-progress |
 | 4 | Design system & UI foundation | Foundation | in-progress |
+| 14 | Native dependency freeze & OTA updates | Foundation | in-progress |
 | 5 | Authentication & household onboarding | Slice 1 | in-progress |
 | 6 | Navigation shell & home dashboard | Slice 1 | in-progress |
 | 7 | Quick add sheet & activity ledger | Slice 2 | in-progress |
 | 8 | Monthly budgets & alerts | Slice 3 | in-progress |
 | 9 | Loans tracker & payment logging | Slice 4 | in-progress |
 | 13 | UI refinement & demo parity | Slice 4b | in-progress |
-| 10 | Receipt OCR & parser proxy | Slice 5 | planned |
+| 10 | Receipt OCR & parser proxy | Slice 5 | in-progress |
 | 11 | Family hub & household settings | Slice 6 | in-progress |
 | 12 | Receipt cloud storage & bill reminders | Slice 7 | planned |
 
@@ -66,6 +67,18 @@ Translate all visual tokens from `Hearth - Family Finance Prototype.html` (palet
 - [ ] Verify it: /check verify design system & UI foundation
 - [x] Test it: /test design system & UI foundation
 Spec [0002](../specs/0002-design-system-ui-foundation/index.md) · code in `design.md`, `src/theme/`, `src/components/ui/`, `src/app/`
+
+### 14. Native dependency freeze & OTA updates · in-progress
+Freeze all remaining native dependencies from Specs `0012` and `0013` plus `expo-updates`, `@react-native-firebase/crashlytics`, and `expo-haptics` into one EAS binary with OTA update channels, sanitized Crashlytics release logging, and `FamilyHub` version readout.
+**Done when:** all planned native packages and plugins are configured in `package.json`, `app.config.ts`, `eas.json`, and `firebase.json`, Crashlytics release forwarding and `FamilyHub` update readout are wired, and `lint`, `typecheck`, `jest`, and `expo-doctor` pass cleanly before your single EAS build.
+- [x] Design it (spec): `/architect native dependency freeze & OTA updates`
+- [ ] Build it: `/develop native dependency freeze & OTA updates`
+  - [ ] Install consolidated native packages, remove `@react-native-firebase/storage`, update `app.config.ts`, `eas.json`, `firebase.json`, and `jest.setup.ts` mocks (AC-1 to AC-4, AC-6)
+  - [ ] Wire `src/lib/crashlytics.ts` modular adapter and expanded PII scrubbing in `src/lib/logger.ts` with Jest tests (AC-4, AC-6)
+  - [ ] Add `src/features/updates/info.ts`, `FamilyHub` version/update footer, RNTL tests, and pass `lint`, `typecheck`, `jest`, and `expo-doctor` (AC-5, AC-6)
+- [ ] Verify it: `/check verify native dependency freeze & OTA updates`
+- [ ] Test it: `/test native dependency freeze & OTA updates`
+Spec [0014](../specs/0014-ota-updates-native-dependency-lock.md) · code in `package.json`, `app.config.ts`, `eas.json`, `firebase.json`, `src/`
 
 ## Slice 1: Walking skeleton & home loop
 
@@ -162,10 +175,21 @@ Spec [0010](../specs/0010-ui-refinement-demo-parity/index.md) · code in `src/`,
 
 ## Slice 5: Receipt OCR & parser proxy
 
-### 10. Receipt OCR & parser proxy · needs a decision · GA
+### 10. Receipt OCR & parser proxy · in-progress · GA
 Add the conditional `Scan receipt` trigger on `Expense` mode, camera viewfinder overlay, offline text extraction with row clustering and local PII redaction, secure backend text parsing proxy with strict JSON output, offline regex fallback, auto filled fields, and receipt viewer.
 **Done when:** scanning a receipt fills merchant, date, category, total, and line items into the Expense sheet with zero API keys in the app bundle, zero unredacted card/phone PII sent over the network, and graceful fallback when offline or rate limited.
-- [ ] Design it (spec): `/architect receipt ocr & parser proxy`
+- [x] Design it (spec): `/architect receipt ocr & parser proxy`
+- [ ] Build it: `/develop receipt ocr & parser proxy`
+  - [ ] Install Expo image packages, add dark viewfinder tokens, and build pure OCR clustering, PII redaction, and regex fallback pipelines (AC-3, AC-5, AC-7, AC-9)
+  - [ ] Implement authenticated `POST /parseReceipt` Cloud Function with Gemini primary/fallback, tumbling `parseRateLimits` quota, and `firestore.rules` lock (AC-4)
+  - [ ] Build container safe local receipt file lifecycle, atomic `attachOrReplaceReceipt`, `syncEngine` conflict/cleanup handling, and parser client (AC-2, AC-3, AC-4, AC-5, AC-7)
+  - [ ] Build `ReceiptScannerModal`, `QuickAddSheet` scan prefill and currency guard, and `TransactionDetailSheet` `ReceiptViewerSheet` (AC-1 to AC-3, AC-5 to AC-9)
+  - [ ] Add unit, Cloud Functions, Firestore Rules, sync conflict, and RNTL component tests (`GA` tier) (AC-1 to AC-9)
+- [ ] Verify it: `/check verify receipt ocr & parser proxy`
+- [ ] Test it: `/test receipt ocr & parser proxy`
+- [ ] Review it (fresh model): `/check review receipt ocr & parser proxy`
+- [ ] Document it: `/document receipt ocr & parser proxy`
+Spec [0012](../specs/0012-receipt-ocr-parser-proxy/index.md)
 
 ## Slice 6: Family hub & household settings
 
