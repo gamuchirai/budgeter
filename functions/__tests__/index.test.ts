@@ -19,6 +19,13 @@ jest.mock('firebase-functions/v2', () => ({
   setGlobalOptions: mockSetGlobalOptions,
 }));
 
+jest.mock('firebase-functions/params', () => ({
+  defineSecret: jest.fn((name: string) => ({
+    name,
+    value: () => process.env[name] ?? '',
+  })),
+}));
+
 jest.mock('firebase-functions/v2/https', () => ({
   onRequest: mockOnRequest,
   onCall: mockOnCall,
@@ -60,7 +67,7 @@ describe('functions health endpoint', () => {
       region: 'us-central1',
       maxInstances: 10,
     });
-    expect(mockOnRequest).toHaveBeenCalledTimes(1);
+    expect(mockOnRequest).toHaveBeenCalledTimes(2);
   });
 
   // covers: REQ-5, REQ-6

@@ -41,6 +41,8 @@ Stored in `docs/specs/`. Format: `docs/specs/NNNN-title.md`.
 - Store money in integer minor units (`*_cents`), follow consistent naming, add brief doc comments on shared APIs, and use conventional commits (`feat:`, `fix:`, `chore:`).
 - Tooling targets: keep ESLint + add Prettier across root and `functions/`, add Husky + `lint-staged` commit hooks (lint, format, typecheck), gate features with Jest + RNTL tests, and add a GitHub Actions CI check on push.
 - Design system: build all UI to `design.md` (art direction and the maximalist product bar); token values live in CSS.
+- Error logging and Crashlytics: `firebase.json` disables raw JS crash capture; route release error reporting through `src/lib/logger.ts` (`log.error`) so PII and financial fields are scrubbed before Crashlytics.
+- OTA migrations: keep Drizzle SQLite migrations additive (new nullable columns or tables) so `eas update` JS bundles remain compatible with binaries on the same `runtimeVersion`.
 
 ## Agent skills
 
@@ -50,6 +52,7 @@ Stored in `docs/specs/`. Format: `docs/specs/NNNN-title.md`.
 - [styling-nativewind-v4-expo](.agents/skills/styling-nativewind-v4-expo/): `tristanmanchester/agent-skills`, NativeWind v4 and Tailwind v3 setup and theming
 - [react-native-vision-camera](.agents/skills/react-native-vision-camera/): `margelo/react-native-skills`, VisionCamera photo capture and permissions
 - [gemini-api-dev](.agents/skills/gemini-api-dev/): `google-gemini/gemini-skills`, `@google/genai` TypeScript SDK and structured JSON output
+- [eas-update](.agents/skills/eas-update/): `expo/skills`, EAS Update OTA publishing, channels, and `runtimeVersion`
 MCP servers: `chrome-devtools-mcp` (connected), `Expo MCP Server` (recommended), `Context7 MCP` (recommended), `Firebase MCP Server` (recommended)
 
 ## Context files
@@ -58,5 +61,6 @@ MCP servers: `chrome-devtools-mcp` (connected), `Expo MCP Server` (recommended),
 - [src/components/AGENTS.md](src/components/AGENTS.md): Shared UI primitives, GlassBar navigation chrome, and modal sheets
 - [src/features/auth/AGENTS.md](src/features/auth/AGENTS.md): Passwordless auth, session persistence, and household onboarding state machine
 - [src/features/home/AGENTS.md](src/features/home/AGENTS.md): Home dashboard snapshot queries, loan reminders, and period summary cards
+- [src/features/updates/AGENTS.md](src/features/updates/AGENTS.md): App version, `runtimeVersion`, and EAS Update channel metadata helper
 
 _Drafted by /audit from the repo, worth a quick human pass. Edit freely: once a line stops matching this draft, later runs treat it as curated and will flag rather than overwrite it._

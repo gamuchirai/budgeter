@@ -64,15 +64,6 @@ export default ({ config }: ConfigContext): ExpoConfig => ({
   runtimeVersion: {
     policy: 'appVersion',
   },
-  ios: {
-    supportsTablet: false,
-    bundleIdentifier: 'com.hearth.family',
-    usesAppleSignIn: true,
-    icon: './assets/expo.icon',
-    googleServicesFile:
-      process.env.GOOGLE_SERVICES_PLIST ?? './GoogleService-Info.plist',
-    ...(authLinkHost ? { associatedDomains: [`applinks:${authLinkHost}`] } : {}),
-  },
   android: {
     package: 'com.hearth.family',
     googleServicesFile:
@@ -107,6 +98,7 @@ export default ({ config }: ConfigContext): ExpoConfig => ({
   },
   plugins: [
     'expo-router',
+    'expo-status-bar',
     [
       'expo-splash-screen',
       {
@@ -121,13 +113,9 @@ export default ({ config }: ConfigContext): ExpoConfig => ({
         android: {
           kotlinVersion: '2.4.0',
         },
-        ios: {
-          useFrameworks: 'dynamic',
-        },
       },
     ],
     'expo-sqlite',
-    'expo-apple-authentication',
     '@react-native-firebase/app',
     '@react-native-firebase/auth',
     '@react-native-firebase/crashlytics',

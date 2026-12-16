@@ -1,6 +1,6 @@
 "use strict";
 Object.defineProperty(exports, "__esModule", { value: true });
-exports.health = void 0;
+exports.parseReceipt = exports.health = void 0;
 const app_1 = require("firebase-admin/app");
 const v2_1 = require("firebase-functions/v2");
 const https_1 = require("firebase-functions/v2/https");
@@ -18,4 +18,6 @@ exports.health = (0, https_1.onRequest)((_req, res) => {
         modelFallbackConfigured: Boolean(process.env.GEMINI_MODEL_FALLBACK),
     });
 });
+var parse_receipt_1 = require("./receipts/parse-receipt");
+Object.defineProperty(exports, "parseReceipt", { enumerable: true, get: function () { return parse_receipt_1.parseReceipt; } });
 //# sourceMappingURL=index.js.map

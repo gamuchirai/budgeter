@@ -48,19 +48,23 @@ export function HouseholdSettingsSheet({
   onDismiss,
 }: HouseholdSettingsSheetProps) {
   const sheetRef = useRef<BottomSheetModal>(null);
+  const isPresentedRef = useRef(false);
   const { topInset, bottomPadding } = useOverlayInsets();
   const [draftCurrency, setDraftCurrency] = useState(baseCurrency);
   const [draftResetDay, setDraftResetDay] = useState(budgetResetDay);
 
   useEffect(() => {
     if (visible) {
+      isPresentedRef.current = true;
       sheetRef.current?.present();
-    } else {
+    } else if (isPresentedRef.current) {
+      isPresentedRef.current = false;
       sheetRef.current?.dismiss();
     }
   }, [visible]);
 
   const handleDismiss = useCallback(() => {
+    isPresentedRef.current = false;
     setDraftCurrency(baseCurrency);
     setDraftResetDay(budgetResetDay);
     onDismiss();
@@ -121,7 +125,7 @@ export function HouseholdSettingsSheet({
           <IconButton
             icon="close"
             accessibilityLabel="Close household settings"
-            onPress={handleDismiss}
+            onPress={() => sheetRef.current?.dismiss()}
             disabled={isSubmitting}
           />
         </View>

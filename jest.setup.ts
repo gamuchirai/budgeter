@@ -369,6 +369,7 @@ const mockFileSystemLegacy = {
   copyAsync: jest.fn(async () => undefined),
   moveAsync: jest.fn(async () => undefined),
   deleteAsync: jest.fn(async () => undefined),
+  readDirectoryAsync: jest.fn(async () => []),
   readAsStringAsync: jest.fn(async () => ''),
   writeAsStringAsync: jest.fn(async () => undefined),
 };
@@ -395,3 +396,30 @@ jest.mock('expo-file-system', () => ({
 }));
 
 jest.mock('expo-file-system/legacy', () => mockFileSystemLegacy);
+
+jest.mock('react-native-vision-camera', () => {
+  const React = require('react');
+  return {
+    Camera: React.forwardRef((_props: Record<string, unknown>, ref: unknown) => {
+      React.useImperativeHandle(ref, () => ({
+        takePhoto: jest.fn(async () => ({ path: '/tmp/mock-camera-photo.jpg' })),
+      }));
+      return null;
+    }),
+    useCameraDevice: jest.fn(() => ({ id: 'back', position: 'back' })),
+    useCameraPermission: jest.fn(() => ({
+      hasPermission: true,
+      requestPermission: jest.fn(async () => true),
+    })),
+  };
+});
+
+jest.mock('@react-native-ml-kit/text-recognition', () => ({
+  __esModule: true,
+  default: {
+    recognize: jest.fn(async () => ({
+      text: '',
+      blocks: [],
+    })),
+  },
+}));

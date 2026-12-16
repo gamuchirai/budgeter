@@ -779,6 +779,10 @@ service cloud.firestore {
     }
 
     // Default catch-all deny rule.
+    match /parseRateLimits/{userId} {
+      allow read, write: if false;
+    }
+
     match /{document=**} {
       allow read, write: if false;
     }

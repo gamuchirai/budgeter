@@ -19,8 +19,23 @@ import {
   IconButton,
   useOverlayInsets,
 } from '@/components/ui';
+import {
+  ReceiptScannerModal,
+  type ReceiptScanCompletion,
+} from '@/features/receipts/components/ReceiptScannerModal';
+import { ReceiptViewerSheet } from '@/features/receipts/components/ReceiptViewerSheet';
+import {
+  commitDraftReceiptImage,
+  deleteReceiptFile,
+} from '@/features/receipts/files';
+import {
+  attachOrReplaceReceipt,
+  getReceiptByTransactionId,
+} from '@/features/receipts/repository';
+import { listActiveCategories } from '@/features/categories/repository';
 import { syncEngine } from '@/features/sync/engine';
 import { useSyncStore } from '@/features/sync/store';
+import { generateUuid } from '@/lib/uuid';
 import { formatCurrencyCents } from '@/lib/currency';
 import { createLogger } from '@/lib/logger';
 import { formatShortCalendarDate, toLocalCalendarDate } from '@/lib/period';
@@ -44,6 +59,7 @@ function readCurrentUid(): string | null {
 /** Shared bottom sheet for viewing, editing, and soft-deleting any household transaction. */
 export function TransactionDetailSheet() {
   const sheetRef = useRef<BottomSheetModal>(null);
+  const isPresentedRef = useRef(false);
   const { topInset, bottomPadding } = useOverlayInsets();
 
   const activeDetailTransactionId = useAppStore((s) => s.activeDetailTransactionId);
@@ -55,6 +71,9 @@ export function TransactionDetailSheet() {
 
   const [confirmingDelete, setConfirmingDelete] = useState(false);
   const [deleting, setDeleting] = useState(false);
+  const [scannerOpen, setScannerOpen] = useState(false);
+  const [viewerExpanded, setViewerExpanded] = useState(false);
+  const isOnline = useSyncStore.getState?.()?.syncStatus !== 'offline';
 
   const queryState = useMemo(() => {
     if (!activeDetailTransactionId) {
@@ -73,22 +92,41 @@ export function TransactionDetailSheet() {
       return {
         status: 'not_found' as const,
         detail: null,
+        fullReceipt: null,
+        expenseCategories: [] as string[],
         currencyCode: ctxRes.value.household.baseCurrency,
       };
     }
+    const receiptRes = res.value.receipt
+      ? getReceiptByTransactionId({
+          householdId: ctxRes.value.household.id,
+          transactionId: res.value.id,
+        })
+      : null;
+    const catRes = listActiveCategories(ctxRes.value.household.id);
+    const expenseCategories = catRes.ok
+      ? catRes.value.filter((c) => c.kind === 'expense').map((c) => c.name)
+      : [];
     return {
       status: 'ready' as const,
       detail: res.value,
+      fullReceipt: receiptRes?.ok ? receiptRes.value : null,
+      expenseCategories,
       currencyCode: ctxRes.value.household.baseCurrency,
     };
   }, [activeDetailTransactionId, dataRevision]);
 
   const detail = queryState.detail;
+  const fullReceipt = queryState.fullReceipt ?? null;
+  const expenseCategories = queryState.expenseCategories ?? [];
   const currencyCode = queryState.currencyCode;
 
   useEffect(() => {
     if (queryState.status === 'closed') {
-      sheetRef.current?.dismiss();
+      if (isPresentedRef.current) {
+        isPresentedRef.current = false;
+        sheetRef.current?.dismiss();
+      }
       return;
     }
     if (queryState.status === 'no_context') {
@@ -107,14 +145,94 @@ export function TransactionDetailSheet() {
     log.action('TransactionDetailSheet opened', {
       transactionId: activeDetailTransactionId,
     });
+    isPresentedRef.current = true;
     sheetRef.current?.present();
   }, [queryState.status, activeDetailTransactionId, closeTransactionDetail, bumpDataRevision, showToast]);
 
   const handleDismiss = useCallback(() => {
+    isPresentedRef.current = false;
     setConfirmingDelete(false);
     setDeleting(false);
+    setScannerOpen(false);
+    setViewerExpanded(false);
     closeTransactionDetail();
   }, [closeTransactionDetail]);
+
+  const handleGetIdToken = useCallback(async (forceRefresh?: boolean) => {
+    try {
+      const user = getAuth(getApp()).currentUser;
+      if (!user) return null;
+      return await user.getIdToken(Boolean(forceRefresh));
+    } catch {
+      return null;
+    }
+  }, []);
+
+  const handleAttachComplete = useCallback(
+    async (completion: ReceiptScanCompletion) => {
+      if (!detail) return;
+      const receiptId = generateUuid();
+      const committed = await commitDraftReceiptImage(
+        completion.draftRelativeUri,
+        receiptId,
+      );
+      if (!committed.ok) {
+        await deleteReceiptFile(completion.draftRelativeUri);
+        showToast(committed.error.message);
+        return;
+      }
+
+      let purchasedAtMs: number | null = null;
+      if (completion.parsed.purchasedAtIso) {
+        const match = completion.parsed.purchasedAtIso.match(/^(\d{4})-(\d{2})-(\d{2})$/);
+        if (match) {
+          purchasedAtMs = new Date(
+            Number(match[1]),
+            Number(match[2]) - 1,
+            Number(match[3]),
+            12,
+            0,
+            0,
+            0,
+          ).getTime();
+        }
+      }
+
+      const attachRes = attachOrReplaceReceipt({
+        householdId: detail.householdId,
+        transactionId: detail.id,
+        receiptId,
+        merchant:
+          completion.parsed.merchant.trim().slice(0, 120) || detail.title,
+        purchasedAtMs,
+        currencyCode: completion.parsed.currencyCode,
+        totalCents: completion.parsed.totalCents,
+        taxCents: completion.parsed.taxCents,
+        lineItems: completion.parsed.lineItems,
+        localImageUri: committed.value,
+      });
+
+      if (!attachRes.ok) {
+        await deleteReceiptFile(committed.value);
+        showToast(attachRes.error.message);
+        return;
+      }
+
+      if (attachRes.value.replacedRelativeUri) {
+        void deleteReceiptFile(attachRes.value.replacedRelativeUri);
+      }
+
+      setScannerOpen(false);
+      setViewerExpanded(true);
+      bumpDataRevision();
+      useSyncStore.getState().refreshCountsFromDb();
+      if (readCurrentUid()) {
+        void syncEngine.flushOutbox(detail.householdId);
+      }
+      showToast(detail.receipt ? 'Receipt replaced' : 'Receipt attached');
+    },
+    [detail, bumpDataRevision, showToast],
+  );
 
   const renderBackdrop = useCallback(
     (props: BottomSheetBackdropProps) => (
@@ -228,7 +346,7 @@ export function TransactionDetailSheet() {
           <IconButton
             icon="close"
             accessibilityLabel="Close transaction details"
-            onPress={closeTransactionDetail}
+            onPress={() => sheetRef.current?.dismiss()}
           />
         </View>
 
@@ -288,12 +406,19 @@ export function TransactionDetailSheet() {
             ) : null}
 
             {detail.receipt ? (
-              <Card padding="default" style={{ gap: spacing.xs }}>
-                <View style={{ flexDirection: 'row', alignItems: 'center', gap: spacing.xs }}>
-                  <Icon name="receipt" size={18} color={colors.brand} />
-                  <AppText variant="caption" tone="brand">
-                    Receipt Summary
-                  </AppText>
+              <Card padding="default" style={{ gap: spacing.sm }}>
+                <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
+                  <View style={{ flexDirection: 'row', alignItems: 'center', gap: spacing.xs }}>
+                    <Icon name="receipt" size={18} color={colors.brand} />
+                    <AppText variant="caption" tone="brand">
+                      Receipt Summary
+                    </AppText>
+                  </View>
+                  <Button
+                    variant="soft"
+                    label={viewerExpanded ? 'Hide receipt' : 'View receipt'}
+                    onPress={() => setViewerExpanded((prev) => !prev)}
+                  />
                 </View>
                 <AppText variant="body" weight="semibold">
                   {detail.receipt.merchant ?? detail.title}
@@ -307,6 +432,9 @@ export function TransactionDetailSheet() {
                     ? ` · Tax ${formatCurrencyCents(detail.receipt.taxCents, detail.receipt.currencyCode)}`
                     : ''}
                 </AppText>
+                {viewerExpanded && fullReceipt ? (
+                  <ReceiptViewerSheet receipt={fullReceipt} />
+                ) : null}
               </Card>
             ) : detail.hasReceipt ? (
               <Card padding="default" style={{ flexDirection: 'row', alignItems: 'center', gap: spacing.sm }}>
@@ -315,6 +443,14 @@ export function TransactionDetailSheet() {
                   Receipt attached (details syncing)
                 </AppText>
               </Card>
+            ) : null}
+
+            {detail.type === 'expense' ? (
+              <Button
+                variant="secondary"
+                label={detail.receipt ? 'Replace receipt' : 'Attach receipt'}
+                onPress={() => setScannerOpen(true)}
+              />
             ) : null}
 
             {confirmingDelete ? (
@@ -361,6 +497,17 @@ export function TransactionDetailSheet() {
           </>
         ) : null}
       </BottomSheetScrollView>
+
+      <ReceiptScannerModal
+        visible={Boolean(activeDetailTransactionId) && scannerOpen}
+        launchSource="detail"
+        householdCurrency={currencyCode}
+        expenseCategories={expenseCategories}
+        isOnline={isOnline}
+        getIdToken={handleGetIdToken}
+        onClose={() => setScannerOpen(false)}
+        onComplete={handleAttachComplete}
+      />
     </BottomSheetModal>
   );
 }

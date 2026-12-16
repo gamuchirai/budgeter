@@ -18,3 +18,11 @@ export interface ParsedReceiptDto {
   suggestedCategory: string | null;
   lineItems: ReceiptLineItemDto[];
 }
+
+export type ReceiptParseSource = 'gemini' | 'fallback_regex' | 'manual';
+
+export interface ReceiptParseMeta {
+  readonly parseSource: ReceiptParseSource;
+  readonly modelUsed: string | null;
+  readonly fallbackUsed: boolean;
+}

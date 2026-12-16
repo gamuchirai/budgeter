@@ -1,7 +1,7 @@
 # 0014. Native dependency freeze and over the air updates
 
 **Date**: 2026-12-15
-**Status**: In Progress
+**Status**: Accepted
 
 ## Summary
 

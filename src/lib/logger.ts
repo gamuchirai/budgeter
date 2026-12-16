@@ -14,6 +14,8 @@ export type LogScope =
   | 'loans'
   | 'home'
   | 'activity'
+  | 'receipts'
+  | 'ocr'
   | 'ui';
 
 export type LogKind = 'action' | 'feedback' | 'state' | 'debug' | 'warn' | 'error';

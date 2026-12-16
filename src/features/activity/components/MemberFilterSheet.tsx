@@ -28,15 +28,23 @@ export function MemberFilterSheet({
   onDismiss,
 }: MemberFilterSheetProps) {
   const sheetRef = useRef<BottomSheetModal>(null);
+  const isPresentedRef = useRef(false);
   const { topInset, bottomPadding } = useOverlayInsets();
 
   useEffect(() => {
     if (visible) {
+      isPresentedRef.current = true;
       sheetRef.current?.present();
-    } else {
+    } else if (isPresentedRef.current) {
+      isPresentedRef.current = false;
       sheetRef.current?.dismiss();
     }
   }, [visible]);
+
+  const handleDismiss = useCallback(() => {
+    isPresentedRef.current = false;
+    onDismiss();
+  }, [onDismiss]);
 
   const renderBackdrop = useCallback(
     (props: BottomSheetBackdropProps) => (
@@ -64,7 +72,7 @@ export function MemberFilterSheet({
       topInset={topInset}
       enableDynamicSizing
       enablePanDownToClose
-      onDismiss={onDismiss}
+      onDismiss={handleDismiss}
       backdropComponent={renderBackdrop}
       handleIndicatorStyle={{ backgroundColor: colors.grabber, width: 40, height: 4 }}
       backgroundStyle={{
@@ -95,7 +103,7 @@ export function MemberFilterSheet({
           <IconButton
             icon="close"
             accessibilityLabel="Close member filter"
-            onPress={onDismiss}
+            onPress={() => sheetRef.current?.dismiss()}
           />
         </View>
 

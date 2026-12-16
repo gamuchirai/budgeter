@@ -4,6 +4,7 @@ import { openDatabaseSync, type SQLiteDatabase } from 'expo-sqlite';
 import migrations from '../../drizzle/migrations';
 import { ok, storageErr, type Result, type StorageError } from '../lib/result';
 import { createLogger } from '../lib/logger';
+import { wipeAllReceiptFiles } from '../features/receipts/files';
 import * as schema from './schema';
 
 const log = createLogger('db');
@@ -124,6 +125,9 @@ export async function wipeLocalData(
     }
     const res = truncateAllTables(targetDb);
     if (res.ok) {
+      if (targetDb === db) {
+        await wipeAllReceiptFiles();
+      }
       log.debug('Wiped local SQLite data', { durationMs: Date.now() - startedAtMs });
     }
     return res;

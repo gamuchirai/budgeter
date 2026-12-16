@@ -4,6 +4,8 @@ import { db, type HearthDatabase } from '../../db/client';
 import { receipts, transactions, type ReceiptRow } from '../../db/schema';
 import { ok, storageErr, type Result, type StorageError } from '../../lib/result';
 import { generateUuid } from '../../lib/uuid';
+import { deleteReceiptFile } from './files';
+import { clampAndSerializeLineItems } from './line-items';
 import { enqueueOutbox, nextMonotonicTimestamp, toStorageFailure } from '../sync/outbox';
 import {
   MAX_RECEIPT_LINE_ITEMS_BYTES,
@@ -280,6 +282,196 @@ export function updateReceipt(
   }
 }
 
+export interface AttachOrReplaceReceiptInput {
+  readonly householdId: string;
+  readonly transactionId: string;
+  readonly receiptId?: string;
+  readonly merchant: string;
+  readonly purchasedAtMs?: number | null;
+  readonly currencyCode: string;
+  readonly totalCents: number;
+  readonly taxCents?: number | null;
+  readonly lineItems: CreateReceiptInput['lineItems'];
+  readonly localImageUri?: string | null;
+}
+
+export interface AttachOrReplaceReceiptResult {
+  readonly receipt: ReceiptRow;
+  readonly replacedRelativeUri: string | null;
+  readonly lineItemsTruncated: boolean;
+}
+
+/**
+ * Atomically attaches a new receipt or replaces an existing active receipt on
+ * an `expense` transaction, updating only `transactions.hasReceipt` and
+ * `transactions.updatedAtMs`.
+ */
+export function attachOrReplaceReceipt(
+  rawInput: AttachOrReplaceReceiptInput,
+  dbInstance: HearthDatabase = db,
+): Result<AttachOrReplaceReceiptResult, StorageError> {
+  const clamped = clampAndSerializeLineItems(rawInput.lineItems ?? []);
+  const parsed = createReceiptInputSchema.safeParse({
+    householdId: rawInput.householdId,
+    transactionId: rawInput.transactionId,
+    merchant: rawInput.merchant,
+    purchasedAtMs: rawInput.purchasedAtMs ?? null,
+    currencyCode: rawInput.currencyCode,
+    totalCents: rawInput.totalCents,
+    taxCents: rawInput.taxCents ?? null,
+    lineItems: clamped.items,
+    storagePath: null,
+    localImageUri: rawInput.localImageUri ?? null,
+    ocrRawText: null,
+  });
+
+  if (!parsed.success) {
+    return storageErr(
+      'VALIDATION_ERROR',
+      parsed.error.issues[0]?.message ?? 'Invalid receipt input',
+    );
+  }
+
+  const input = parsed.data;
+  const lineItemsJson = clamped.lineItemsJson;
+
+  try {
+    return dbInstance.transaction((tx) => {
+      const txRow = tx
+        .select()
+        .from(transactions)
+        .where(
+          and(
+            eq(transactions.id, input.transactionId),
+            eq(transactions.householdId, input.householdId),
+            isNull(transactions.deletedAtMs),
+          ),
+        )
+        .get();
+
+      if (!txRow) {
+        return storageErr('NOT_FOUND', 'Linked active transaction not found.');
+      }
+      if (txRow.type !== 'expense') {
+        return storageErr(
+          'VALIDATION_ERROR',
+          'Receipts can only be attached to expense transactions.',
+        );
+      }
+
+      const existingActive = tx
+        .select()
+        .from(receipts)
+        .where(
+          and(
+            eq(receipts.householdId, input.householdId),
+            eq(receipts.transactionId, input.transactionId),
+            isNull(receipts.deletedAtMs),
+          ),
+        )
+        .get();
+
+      let replacedRelativeUri: string | null = null;
+      let minTimestamp = txRow.updatedAtMs;
+
+      if (existingActive) {
+        replacedRelativeUri = existingActive.localImageUri;
+        const replaceDeletedAtMs = nextMonotonicTimestamp(
+          existingActive.updatedAtMs,
+          minTimestamp,
+        );
+        minTimestamp = replaceDeletedAtMs;
+
+        const deletedExisting: ReceiptRow = {
+          ...existingActive,
+          updatedAtMs: replaceDeletedAtMs,
+          deletedAtMs: replaceDeletedAtMs,
+        };
+
+        tx.update(receipts)
+          .set({
+            updatedAtMs: deletedExisting.updatedAtMs,
+            deletedAtMs: deletedExisting.deletedAtMs,
+          })
+          .where(eq(receipts.id, existingActive.id))
+          .run();
+
+        enqueueOutbox(tx, {
+          entityType: 'receipt',
+          entityId: existingActive.id,
+          householdId: existingActive.householdId,
+          op: 'delete',
+          payload: stripReceiptLocalFields(deletedExisting),
+          clientUpdatedAtMs: replaceDeletedAtMs,
+        });
+      }
+
+      const nowMs = nextMonotonicTimestamp(minTimestamp);
+      const id = rawInput.receiptId?.trim() || generateUuid();
+      const row: ReceiptRow = {
+        id,
+        householdId: input.householdId,
+        transactionId: input.transactionId,
+        merchant: input.merchant,
+        purchasedAtMs: input.purchasedAtMs ?? null,
+        currencyCode: input.currencyCode,
+        totalCents: input.totalCents,
+        taxCents: input.taxCents ?? null,
+        lineItemsJson,
+        storagePath: null,
+        localImageUri: input.localImageUri ?? null,
+        ocrRawText: null,
+        createdAtMs: nowMs,
+        updatedAtMs: nowMs,
+        deletedAtMs: null,
+      };
+
+      tx.insert(receipts).values(row).run();
+
+      enqueueOutbox(tx, {
+        entityType: 'receipt',
+        entityId: row.id,
+        householdId: row.householdId,
+        op: 'upsert',
+        payload: stripReceiptLocalFields(row),
+        clientUpdatedAtMs: nowMs,
+      });
+
+      const txUpdatedAtMs = nextMonotonicTimestamp(txRow.updatedAtMs, nowMs);
+      const updatedTx = transactionDocSchema.parse({
+        ...txRow,
+        hasReceipt: true,
+        updatedAtMs: txUpdatedAtMs,
+      });
+
+      tx.update(transactions)
+        .set({
+          hasReceipt: true,
+          updatedAtMs: txUpdatedAtMs,
+        })
+        .where(eq(transactions.id, txRow.id))
+        .run();
+
+      enqueueOutbox(tx, {
+        entityType: 'transaction',
+        entityId: txRow.id,
+        householdId: txRow.householdId,
+        op: 'upsert',
+        payload: updatedTx,
+        clientUpdatedAtMs: txUpdatedAtMs,
+      });
+
+      return ok({
+        receipt: row,
+        replacedRelativeUri,
+        lineItemsTruncated: clamped.truncated,
+      });
+    });
+  } catch (cause) {
+    return toStorageFailure(cause, 'Failed to attach receipt');
+  }
+}
+
 /**
  * Soft-deletes a receipt and atomically clears `transactions.hasReceipt = false`
  * on the linked active transaction, enqueueing both `sync_outbox` operations.
@@ -367,6 +559,10 @@ export function softDeleteReceipt(
           payload: updatedTx,
           clientUpdatedAtMs: txUpdatedAtMs,
         });
+      }
+
+      if (existing.localImageUri) {
+        void deleteReceiptFile(existing.localImageUri);
       }
 
       return ok(deleted);
