@@ -19,9 +19,9 @@ Hearth pairs a high contrast royal indigo brand accent (`#3B28CC`) with clean wh
 
 Dark mode is locked off in `app.config.ts` (`userInterfaceStyle: "light"`) for v1.
 
-### Deferred tokens
+### Receipt scanner viewfinder tokens
 
-Slice 5 dark camera viewfinder tokens from `Hearth - Family Finance Prototype.html` (`#0B0B10` camera background, `#34D399` OCR bounding green, `#8B7DFF` scanline purple) are intentionally deferred to the Receipt OCR spec and omitted from v1 light tokens.
+Slice 5 dark camera viewfinder tokens from `Hearth - Family Finance Prototype.html` (`cameraBackdrop` `#0B0B10`, `ocrBounding` `#34D399`, `ocrScanline` `#8B7DFF`) live in `src/theme/tokens.json` for `ReceiptScannerModal` only; the rest of the app remains locked to light mode.
 
 ## Canonical tokens (light mode and receipt paper)
 
@@ -64,6 +64,9 @@ Live token literals live in `src/theme/tokens.json` and are reexported with `as 
 | `surfaceDarkTranslucent` | `#FFFFFF26` | Circular translucent dark overlay icon button fill |
 | `receiptPaper` | `#FBFBF8` | Receipt preview paper card background |
 | `receiptInk` | `#222222` | Receipt preview monospace ink |
+| `cameraBackdrop` | `#0B0B10` | Dark receipt camera viewfinder backdrop |
+| `ocrBounding` | `#34D399` | Receipt OCR corner bracket and guide highlight |
+| `ocrScanline` | `#8B7DFF` | Receipt OCR animated scanline accent |
 
 ### Typography scale and tabular figures
 

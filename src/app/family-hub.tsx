@@ -14,6 +14,7 @@ import {
 import { HouseholdSettingsSheet } from '@/features/family-hub/components/HouseholdSettingsSheet';
 import { useFamilyHub } from '@/features/family-hub/use-family-hub';
 import { useSyncStore } from '@/features/sync/store';
+import { getAppUpdateSummary } from '@/features/updates/info';
 import { formatCurrencyCents } from '@/lib/currency';
 import { colors, radii, spacing } from '@/theme/tokens';
 
@@ -25,6 +26,7 @@ export default function FamilyHubModal() {
   const failedCount = useSyncStore((state) => state.failedCount);
   const lastSyncedAtMs = useSyncStore((state) => state.lastSyncedAtMs);
   const lastError = useSyncStore((state) => state.lastError);
+  const updateSummary = getAppUpdateSummary();
 
   if (familyHub.loadState === 'loading') {
     return (
@@ -363,6 +365,25 @@ export default function FamilyHubModal() {
               variant="text"
               onPress={() => router.push('/design-system')}
             />
+          ) : null}
+        </View>
+
+        <View
+          testID="family-hub-version-footer"
+          style={{
+            flexDirection: 'row',
+            alignItems: 'center',
+            justifyContent: 'center',
+            flexWrap: 'wrap',
+            gap: spacing.xs,
+            paddingTop: spacing.xs,
+          }}
+        >
+          <AppText variant="micro" tone="secondary">
+            {`Version ${updateSummary.appVersion ?? 'unknown'} · ${updateSummary.displayLabel}`}
+          </AppText>
+          {updateSummary.channel ? (
+            <Badge label={updateSummary.channel} tone="neutral" />
           ) : null}
         </View>
       </Screen>

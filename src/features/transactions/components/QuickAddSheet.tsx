@@ -14,6 +14,7 @@ import { Keyboard, Pressable, View } from 'react-native';
 
 import {
   AppText,
+  Badge,
   Button,
   Card,
   Chip,
@@ -29,6 +30,17 @@ import { listActiveCategories } from '@/features/categories/repository';
 import { logLoanPayment } from '@/features/loans/actions';
 import { formatCentsForInput } from '@/features/loans/form-parsers';
 import { getLoansDashboardSnapshot, type LoanCardItem } from '@/features/loans/queries';
+import { ReceiptLineItemsEditor } from '@/features/receipts/components/ReceiptLineItemsEditor';
+import {
+  ReceiptScannerModal,
+  type ReceiptScanCompletion,
+} from '@/features/receipts/components/ReceiptScannerModal';
+import {
+  commitDraftReceiptImage,
+  deleteReceiptFile,
+} from '@/features/receipts/files';
+import { attachOrReplaceReceipt } from '@/features/receipts/repository';
+import { generateUuid } from '@/lib/uuid';
 import { syncEngine } from '@/features/sync/engine';
 import { useSyncStore } from '@/features/sync/store';
 import { createLogger } from '@/lib/logger';
@@ -118,6 +130,7 @@ function resolveDefaultUnpaidLoan(
 /** Global Quick Add bottom sheet for creating and editing Expense, Income, and Loan Payment entries. */
 export function QuickAddSheet() {
   const sheetRef = useRef<BottomSheetModal>(null);
+  const isPresentedRef = useRef(false);
   const submitLockRef = useRef(false);
   const { topInset, bottomPadding } = useOverlayInsets();
   const { fontFallback } = useThemeFont();
@@ -293,6 +306,13 @@ export function QuickAddSheet() {
   const [isTextInputFocused, setIsTextInputFocused] = useState(false);
   const [isDatePickerOpen, setIsDatePickerOpen] = useState(false);
   const [submitting, setSubmitting] = useState(false);
+  const [scannerOpen, setScannerOpen] = useState(false);
+  const [receiptDraft, setReceiptDraft] = useState<ReceiptScanCompletion | null>(null);
+  const [receiptPillExpanded, setReceiptPillExpanded] = useState(false);
+  const [foreignAmountConfirmed, setForeignAmountConfirmed] = useState(true);
+  const [zeroTotalDismissed, setZeroTotalDismissed] = useState(false);
+  const isOnline = useSyncStore.getState?.()?.syncStatus !== 'offline';
+  const receiptDraftRef = useRef<ReceiptScanCompletion | null>(null);
 
   // Sync form draft state when the sheet opens for a new create/edit session
   const currentSessionKey = isQuickAddOpen
@@ -314,11 +334,20 @@ export function QuickAddSheet() {
       setIsNoteExpanded(initialData.isNoteExpanded);
       setIsTextInputFocused(false);
       setIsDatePickerOpen(false);
+      setScannerOpen(false);
+      setReceiptDraft(null);
+      setReceiptPillExpanded(false);
+      setForeignAmountConfirmed(true);
+      setZeroTotalDismissed(false);
     }
   }
 
   const isEditing = Boolean(quickAddEditingTransactionId);
   const today = useMemo(() => toLocalCalendarDate(), []);
+
+  useEffect(() => {
+    receiptDraftRef.current = receiptDraft;
+  }, [receiptDraft]);
 
   useEffect(() => {
     const sub = Keyboard.addListener('keyboardDidHide', () => {
@@ -331,7 +360,10 @@ export function QuickAddSheet() {
 
   useEffect(() => {
     if (initialData.status === 'closed') {
-      sheetRef.current?.dismiss();
+      if (isPresentedRef.current) {
+        isPresentedRef.current = false;
+        sheetRef.current?.dismiss();
+      }
       return;
     }
     if (initialData.status === 'not_found') {
@@ -347,12 +379,23 @@ export function QuickAddSheet() {
       mode: initialData.mode,
       isEditing: Boolean(quickAddEditingTransactionId),
     });
+    isPresentedRef.current = true;
     sheetRef.current?.present();
   }, [initialData.status, initialData.mode, quickAddEditingTransactionId, closeQuickAdd, bumpDataRevision, showToast]);
 
   const handleDismiss = useCallback(() => {
+    isPresentedRef.current = false;
     setIsDatePickerOpen(false);
     setIsTextInputFocused(false);
+    setScannerOpen(false);
+    if (receiptDraftRef.current) {
+      void deleteReceiptFile(receiptDraftRef.current.draftRelativeUri);
+      receiptDraftRef.current = null;
+      setReceiptDraft(null);
+    }
+    setReceiptPillExpanded(false);
+    setForeignAmountConfirmed(true);
+    setZeroTotalDismissed(false);
     closeQuickAdd();
   }, [closeQuickAdd]);
 
@@ -381,6 +424,14 @@ export function QuickAddSheet() {
 
       const prevMode = mode;
       log.action('QuickAdd mode changed', { from: prevMode, to: nextMode });
+      if (prevMode === 'expense' && nextMode !== 'expense' && receiptDraftRef.current) {
+        void deleteReceiptFile(receiptDraftRef.current.draftRelativeUri);
+        receiptDraftRef.current = null;
+        setReceiptDraft(null);
+        setReceiptPillExpanded(false);
+        setForeignAmountConfirmed(true);
+        setZeroTotalDismissed(false);
+      }
       setMode(nextMode);
 
       if (nextMode === 'loan_payment') {
@@ -442,6 +493,7 @@ export function QuickAddSheet() {
     (key: KeypadKey) => {
       setHasManualAmountEdit(true);
       setRawInput((prev) => applyKeypadKey(prev, key, decimals));
+      setForeignAmountConfirmed(true);
     },
     [decimals],
   );
@@ -449,6 +501,7 @@ export function QuickAddSheet() {
   const handleQuickChip = useCallback(
     (minorUnits: number) => {
       setHasManualAmountEdit(true);
+      setForeignAmountConfirmed(true);
       setRawInput((prev) => {
         const res = addQuickChipAmount(prev, minorUnits, decimals);
         if (res.capped) {
@@ -460,7 +513,81 @@ export function QuickAddSheet() {
     [decimals, showToast],
   );
 
-  const handleSave = useCallback(() => {
+  const handleGetIdToken = useCallback(async (forceRefresh?: boolean) => {
+    try {
+      const user = getAuth(getApp()).currentUser;
+      if (!user) return null;
+      return await user.getIdToken(Boolean(forceRefresh));
+    } catch {
+      return null;
+    }
+  }, []);
+
+  const handleScanComplete = useCallback(
+    (completion: ReceiptScanCompletion) => {
+      if (
+        receiptDraftRef.current &&
+        receiptDraftRef.current.draftRelativeUri !== completion.draftRelativeUri
+      ) {
+        void deleteReceiptFile(receiptDraftRef.current.draftRelativeUri);
+      }
+
+      setScannerOpen(false);
+      receiptDraftRef.current = completion;
+      setReceiptDraft(completion);
+      setReceiptPillExpanded(false);
+      setZeroTotalDismissed(false);
+
+      const nextMerchant = completion.parsed.merchant.trim().slice(0, 120);
+      if (nextMerchant && nextMerchant !== 'Unknown merchant') {
+        setTitleInput(nextMerchant);
+      } else if (!titleInput.trim()) {
+        setTitleInput('Unknown merchant');
+      }
+
+      if (completion.parsed.purchasedAtIso) {
+        const match = completion.parsed.purchasedAtIso.match(/^(\d{4})-(\d{2})-(\d{2})$/);
+        if (match) {
+          const parsedDate: LocalCalendarDate = {
+            year: Number(match[1]),
+            month: Number(match[2]),
+            day: Number(match[3]),
+          };
+          const parsedKey =
+            parsedDate.year * 10000 + parsedDate.month * 100 + parsedDate.day;
+          const todayKey = today.year * 10000 + today.month * 100 + today.day;
+          if (parsedKey <= todayKey) {
+            setSelectedDate(parsedDate);
+          }
+        }
+      }
+
+      if (completion.parsed.suggestedCategory) {
+        const matchedCat = modeCategories.find(
+          (c) =>
+            c.name.toLowerCase() ===
+            completion.parsed.suggestedCategory!.trim().toLowerCase(),
+        );
+        if (matchedCat) {
+          setSelectedCategoryId(matchedCat.id);
+        }
+      }
+
+      if (completion.parsed.currencyCode !== currencyCode) {
+        setForeignAmountConfirmed(false);
+      } else {
+        setForeignAmountConfirmed(true);
+        if (completion.parsed.totalCents > 0) {
+          setRawInput(
+            formatCentsForInput(completion.parsed.totalCents, currencyCode),
+          );
+        }
+      }
+    },
+    [currencyCode, modeCategories, titleInput, today],
+  );
+
+  const handleSave = useCallback(async () => {
     if (submitLockRef.current || submitting) {
       return;
     }
@@ -591,6 +718,57 @@ export function QuickAddSheet() {
         return;
       }
 
+      if (mode === 'expense' && receiptDraftRef.current) {
+        const draft = receiptDraftRef.current;
+        const receiptId = generateUuid();
+        const committed = await commitDraftReceiptImage(
+          draft.draftRelativeUri,
+          receiptId,
+        );
+        if (committed.ok) {
+          let purchasedAtMs: number | null = null;
+          if (draft.parsed.purchasedAtIso) {
+            const match = draft.parsed.purchasedAtIso.match(/^(\d{4})-(\d{2})-(\d{2})$/);
+            if (match) {
+              purchasedAtMs = new Date(
+                Number(match[1]),
+                Number(match[2]) - 1,
+                Number(match[3]),
+                12,
+                0,
+                0,
+                0,
+              ).getTime();
+            }
+          }
+          const attachRes = attachOrReplaceReceipt({
+            householdId: household.id,
+            transactionId: mutationRes.value.id,
+            receiptId,
+            merchant: draft.parsed.merchant.trim().slice(0, 120) || resolvedTitle,
+            purchasedAtMs,
+            currencyCode: draft.parsed.currencyCode,
+            totalCents: draft.parsed.totalCents,
+            taxCents: draft.parsed.taxCents,
+            lineItems: draft.parsed.lineItems,
+            localImageUri: committed.value,
+          });
+          if (attachRes.ok) {
+            if (attachRes.value.replacedRelativeUri) {
+              void deleteReceiptFile(attachRes.value.replacedRelativeUri);
+            }
+            receiptDraftRef.current = null;
+            setReceiptDraft(null);
+          } else {
+            await deleteReceiptFile(committed.value);
+            showToast(attachRes.error.message);
+          }
+        } else {
+          await deleteReceiptFile(draft.draftRelativeUri);
+          showToast(committed.error.message);
+        }
+      }
+
       log.action(quickAddEditingTransactionId ? 'Transaction updated' : 'Transaction created', {
         transactionId: mutationRes.value.id,
         mode,
@@ -646,6 +824,13 @@ export function QuickAddSheet() {
     [],
   );
 
+  const parsedAmountCents = parseRawInputToMinorUnits(rawInput, decimals);
+  const isCurrencyMismatchBlocked =
+    mode === 'expense' &&
+    receiptDraft !== null &&
+    receiptDraft.parsed.currencyCode !== currencyCode &&
+    (!foreignAmountConfirmed || parsedAmountCents <= 0);
+
   const renderFooter = useCallback(
     (footerProps: BottomSheetFooterProps) => (
       <BottomSheetFooter
@@ -674,13 +859,21 @@ export function QuickAddSheet() {
                     : 'Save Payment'
             }
             loading={submitting}
-            disabled={submitting || isMissingCatalog}
-            onPress={handleSave}
+            disabled={submitting || isMissingCatalog || isCurrencyMismatchBlocked}
+            onPress={() => void handleSave()}
           />
         </View>
       </BottomSheetFooter>
     ),
-    [bottomPadding, isEditing, mode, submitting, isMissingCatalog, handleSave],
+    [
+      bottomPadding,
+      isEditing,
+      mode,
+      submitting,
+      isMissingCatalog,
+      isCurrencyMismatchBlocked,
+      handleSave,
+    ],
   );
 
   const keypadRows = decimals === 0 ? KEYPAD_ROWS_ZERO_DECIMAL : KEYPAD_ROWS_DECIMAL;
@@ -729,7 +922,7 @@ export function QuickAddSheet() {
             <IconButton
               icon="close"
               accessibilityLabel="Close Quick Add"
-              onPress={handleDismiss}
+              onPress={() => sheetRef.current?.dismiss()}
             />
           </View>
 
@@ -749,6 +942,172 @@ export function QuickAddSheet() {
             value={mode}
             onChange={handleModeChange}
           />
+
+          {mode === 'expense' ? (
+            <View style={{ gap: spacing.sm }}>
+              <Pressable
+                onPress={() => setScannerOpen(true)}
+                accessibilityRole="button"
+                accessibilityLabel="Scan receipt"
+                style={{
+                  minHeight: spacing.minTouch,
+                  backgroundColor: colors.brandTint,
+                  borderColor: colors.brandDashedBorder,
+                  borderStyle: 'dashed',
+                  borderWidth: 1.5,
+                  borderRadius: radii.input,
+                  paddingHorizontal: spacing.md,
+                  paddingVertical: spacing.sm,
+                  flexDirection: 'row',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  gap: spacing.xs,
+                }}
+              >
+                <Icon name="camera" size={18} color={colors.brand} />
+                <AppText variant="caption" weight="semibold" tone="brand">
+                  {receiptDraft ? 'Rescan receipt' : 'Scan receipt'}
+                </AppText>
+              </Pressable>
+
+              {receiptDraft?.fallbackNotice ? (
+                <Card
+                  padding="default"
+                  style={{
+                    backgroundColor: colors.badgeWarnBg,
+                    borderColor: colors.badgeWarnBorder,
+                    borderWidth: 1,
+                  }}
+                >
+                  <AppText variant="caption" style={{ color: colors.badgeWarnText }}>
+                    {receiptDraft.fallbackNotice}
+                  </AppText>
+                </Card>
+              ) : null}
+
+              {receiptDraft &&
+              receiptDraft.parsed.totalCents <= 0 &&
+              !receiptDraft.isManualEmpty &&
+              !zeroTotalDismissed ? (
+                <Card
+                  padding="default"
+                  style={{
+                    backgroundColor: colors.badgeWarnBg,
+                    borderColor: colors.badgeWarnBorder,
+                    borderWidth: 1,
+                    gap: spacing.xs,
+                  }}
+                >
+                  <AppText variant="caption" style={{ color: colors.badgeWarnText }}>
+                    No total amount was found on this receipt. Retake or enter the amount manually.
+                  </AppText>
+                  <View style={{ flexDirection: 'row', gap: spacing.sm }}>
+                    <View style={{ flex: 1 }}>
+                      <Button
+                        variant="secondary"
+                        label="Retake"
+                        onPress={() => setScannerOpen(true)}
+                      />
+                    </View>
+                    <View style={{ flex: 1 }}>
+                      <Button
+                        variant="primary"
+                        label="Continue manually"
+                        onPress={() => setZeroTotalDismissed(true)}
+                      />
+                    </View>
+                  </View>
+                </Card>
+              ) : null}
+
+              {receiptDraft && receiptDraft.parsed.currencyCode !== currencyCode ? (
+                <Card
+                  padding="default"
+                  style={{
+                    backgroundColor: colors.badgeWarnBg,
+                    borderColor: colors.badgeWarnBorder,
+                    borderWidth: 1,
+                    gap: spacing.xs,
+                  }}
+                >
+                  <AppText variant="caption" style={{ color: colors.badgeWarnText }}>
+                    Receipt is in {receiptDraft.parsed.currencyCode}, while your household uses {currencyCode}. Enter or confirm the {currencyCode} amount before saving.
+                  </AppText>
+                  {!foreignAmountConfirmed && parsedAmountCents > 0 ? (
+                    <Button
+                      variant="secondary"
+                      label={`Confirm ${currencyCode} amount`}
+                      onPress={() => setForeignAmountConfirmed(true)}
+                    />
+                  ) : null}
+                </Card>
+              ) : null}
+
+              {receiptDraft ? (
+                <Card padding="default" style={{ gap: spacing.sm }}>
+                  <Pressable
+                    onPress={() => setReceiptPillExpanded((prev) => !prev)}
+                    accessibilityRole="button"
+                    accessibilityLabel="Toggle scanned receipt line items"
+                    style={{
+                      minHeight: spacing.minTouch,
+                      flexDirection: 'row',
+                      alignItems: 'center',
+                      justifyContent: 'space-between',
+                      gap: spacing.sm,
+                    }}
+                  >
+                    <View style={{ flex: 1, gap: 2 }}>
+                      <AppText variant="caption" weight="semibold" numberOfLines={1}>
+                        {receiptDraft.parsed.merchant}
+                      </AppText>
+                      <AppText variant="meta" tone="secondary" tabular>
+                        {receiptDraft.parsed.lineItems.length}{' '}
+                        {receiptDraft.parsed.lineItems.length === 1 ? 'item' : 'items'}
+                      </AppText>
+                    </View>
+                    <Badge
+                      label={
+                        receiptDraft.parseMeta.parseSource === 'gemini'
+                          ? 'Auto-filled'
+                          : receiptDraft.parseMeta.parseSource === 'fallback_regex'
+                            ? 'Offline match'
+                            : 'Manual photo'
+                      }
+                      tone={
+                        receiptDraft.parseMeta.parseSource === 'gemini'
+                          ? 'income'
+                          : 'neutral'
+                      }
+                    />
+                    <Icon
+                      name="chevronDown"
+                      size={18}
+                      color={colors.textSecondary}
+                    />
+                  </Pressable>
+
+                  {receiptPillExpanded ? (
+                    <ReceiptLineItemsEditor
+                      items={receiptDraft.parsed.lineItems}
+                      currencyCode={receiptDraft.parsed.currencyCode}
+                      truncated={receiptDraft.lineItemsTruncated}
+                      onChangeItems={(nextItems) => {
+                        setReceiptDraft((prev) =>
+                          prev
+                            ? {
+                                ...prev,
+                                parsed: { ...prev.parsed, lineItems: nextItems },
+                              }
+                            : null,
+                        );
+                      }}
+                    />
+                  ) : null}
+                </Card>
+              ) : null}
+            </View>
+          ) : null}
 
           <View style={{ alignItems: 'center', paddingVertical: spacing.xs }}>
             <AppText
@@ -975,6 +1334,19 @@ export function QuickAddSheet() {
         maxDate={today}
         onSelectDate={setSelectedDate}
         onDismiss={() => setIsDatePickerOpen(false)}
+      />
+
+      <ReceiptScannerModal
+        visible={scannerOpen}
+        launchSource="quick_add"
+        householdCurrency={currencyCode}
+        expenseCategories={allCategories
+          .filter((c) => c.kind === 'expense')
+          .map((c) => c.name)}
+        isOnline={isOnline}
+        getIdToken={handleGetIdToken}
+        onClose={() => setScannerOpen(false)}
+        onComplete={handleScanComplete}
       />
     </>
   );

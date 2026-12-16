@@ -1,4 +1,5 @@
 import { render, screen } from '@testing-library/react-native';
+import * as Updates from 'expo-updates';
 
 const mockBack = jest.fn();
 const mockPush = jest.fn();
@@ -159,5 +160,45 @@ describe('FamilyHubModal', () => {
     mockFamilyHubState = { ...readyState, loadState: 'empty', snapshot: null };
     await render(<FamilyHubModal />);
     expect(screen.getByTestId('family-hub-empty')).toBeOnTheScreen();
+  });
+
+  it('renders embedded version footer and hides channel badge when channel is null', async () => {
+    const mutableUpdates = Updates as unknown as {
+      updateId: string | null;
+      channel: string | null;
+      isEmbeddedLaunch: boolean;
+    };
+    mutableUpdates.updateId = null;
+    mutableUpdates.channel = null;
+    mutableUpdates.isEmbeddedLaunch = true;
+
+    await render(<FamilyHubModal />);
+
+    expect(screen.getByTestId('family-hub-version-footer')).toBeOnTheScreen();
+    expect(screen.getByText('Version 1.0.0 · embedded')).toBeOnTheScreen();
+    expect(screen.queryByText('preview')).toBeNull();
+  });
+
+  it('renders shortened update ID and channel badge when an OTA update is active', async () => {
+    const mutableUpdates = Updates as unknown as {
+      updateId: string | null;
+      channel: string | null;
+      isEmbeddedLaunch: boolean;
+    };
+    mutableUpdates.updateId = 'abcd1234efgh5678';
+    mutableUpdates.channel = 'preview';
+    mutableUpdates.isEmbeddedLaunch = false;
+
+    try {
+      await render(<FamilyHubModal />);
+
+      expect(screen.getByTestId('family-hub-version-footer')).toBeOnTheScreen();
+      expect(screen.getByText('Version 1.0.0 · abcd1234')).toBeOnTheScreen();
+      expect(screen.getByText('preview')).toBeOnTheScreen();
+    } finally {
+      mutableUpdates.updateId = null;
+      mutableUpdates.channel = null;
+      mutableUpdates.isEmbeddedLaunch = true;
+    }
   });
 });

@@ -29,4 +29,79 @@ describe('DatePickerSheet', () => {
     expect(onSelectDate).toHaveBeenCalledWith({ year: 2026, month: 12, day: 6 });
     expect(onDismiss).toHaveBeenCalled();
   });
+
+  it('opens after mounting closed, closes via Close button, and reopens cleanly', async () => {
+    const onSelectDate = jest.fn();
+    const onDismiss = jest.fn();
+
+    const { rerender } = await render(
+      <DatePickerSheet
+        visible={false}
+        selectedDate={maxDate}
+        maxDate={maxDate}
+        onSelectDate={onSelectDate}
+        onDismiss={onDismiss}
+      />,
+    );
+    expect(screen.queryByText('Select Date')).toBeNull();
+
+    await rerender(
+      <DatePickerSheet
+        visible
+        selectedDate={maxDate}
+        maxDate={maxDate}
+        onSelectDate={onSelectDate}
+        onDismiss={onDismiss}
+      />,
+    );
+    expect(await screen.findByText('Select Date')).toBeOnTheScreen();
+
+    await fireEvent.press(screen.getByLabelText('Close date picker'));
+    expect(onDismiss).toHaveBeenCalledTimes(1);
+
+    await rerender(
+      <DatePickerSheet
+        visible={false}
+        selectedDate={maxDate}
+        maxDate={maxDate}
+        onSelectDate={onSelectDate}
+        onDismiss={onDismiss}
+      />,
+    );
+    expect(screen.queryByText('Select Date')).toBeNull();
+
+    await rerender(
+      <DatePickerSheet
+        visible
+        selectedDate={maxDate}
+        maxDate={maxDate}
+        onSelectDate={onSelectDate}
+        onDismiss={onDismiss}
+      />,
+    );
+    expect(await screen.findByText('Select Date')).toBeOnTheScreen();
+  });
+
+  it('navigates to previous month and selects Today', async () => {
+    const onSelectDate = jest.fn();
+    const onDismiss = jest.fn();
+
+    await render(
+      <DatePickerSheet
+        visible
+        selectedDate={{ year: 2026, month: 12, day: 5 }}
+        maxDate={maxDate}
+        onSelectDate={onSelectDate}
+        onDismiss={onDismiss}
+      />,
+    );
+
+    await fireEvent.press(screen.getByLabelText('Previous month'));
+    expect(await screen.findByText('November 2026')).toBeOnTheScreen();
+    expect(screen.getByLabelText('Next month')).toBeEnabled();
+
+    await fireEvent.press(screen.getByText('Today'));
+    expect(onSelectDate).toHaveBeenCalledWith(maxDate);
+    expect(onDismiss).toHaveBeenCalled();
+  });
 });

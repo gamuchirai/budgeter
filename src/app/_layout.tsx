@@ -14,6 +14,7 @@ import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { AppText, Button, Card, Icon, Screen, Toast } from '@/components/ui';
 import { wipeLocalData } from '@/db/client';
 import { useAuthStore } from '@/features/auth/store';
+import { sweepStaleDrafts } from '@/features/receipts/files';
 import { createLogger } from '@/lib/logger';
 import { useAppStore } from '@/store/app-store';
 import { ThemeFontProvider } from '@/theme/font-context';
@@ -50,6 +51,7 @@ export default function RootLayout() {
 
   useEffect(() => {
     void initializeAuth();
+    void sweepStaleDrafts();
   }, [initializeAuth]);
 
   useEffect(() => {

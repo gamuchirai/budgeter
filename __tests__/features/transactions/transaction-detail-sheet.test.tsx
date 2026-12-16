@@ -192,4 +192,129 @@ describe('TransactionDetailSheet', () => {
     expect(useAppStore.getState().activeDetailTransactionId).toBeNull();
     expect(useAppStore.getState().toastMessage).toBe('This transaction was already deleted');
   });
+
+  it('opens after mounting closed, closes via Close button, and reopens cleanly', async () => {
+    mockGetTransactionDetail.mockReturnValue(
+      ok({
+        id: 'tx-open',
+        householdId: 'h1',
+        type: 'expense',
+        amountCents: 1850,
+        title: 'Bakery',
+        note: null,
+        occurredAtMs: Date.now(),
+        createdAtMs: Date.now(),
+        updatedAtMs: Date.now(),
+        hasReceipt: false,
+        categoryId: 'c1',
+        categoryName: 'Groceries',
+        categoryIcon: '🛒',
+        loanId: null,
+        loanName: null,
+        loanIcon: null,
+        memberId: 'm1',
+        memberDisplayName: 'Alex',
+        memberInitial: 'A',
+        memberColor: '#3B28CC',
+        createdByMemberId: 'm1',
+        creatorDisplayName: 'Alex',
+        receipt: null,
+      }),
+    );
+
+    await render(<TransactionDetailSheet />);
+    expect(screen.queryByText('Transaction Details')).toBeNull();
+
+    await act(async () => {
+      useAppStore.getState().openTransactionDetail('tx-open');
+    });
+    expect(await screen.findByText('Bakery')).toBeOnTheScreen();
+
+    await act(async () => {
+      fireEvent.press(screen.getByLabelText('Close transaction details'));
+    });
+    expect(screen.queryByText('Bakery')).toBeNull();
+    expect(useAppStore.getState().activeDetailTransactionId).toBeNull();
+
+    await act(async () => {
+      useAppStore.getState().openTransactionDetail('tx-open');
+    });
+    expect(await screen.findByText('Bakery')).toBeOnTheScreen();
+  });
+
+  it('shows Attach receipt when expense has no receipt and Replace receipt when one exists', async () => {
+    mockGetTransactionDetail.mockReturnValue(
+      ok({
+        id: 'tx-no-rec',
+        householdId: 'h1',
+        type: 'expense',
+        amountCents: 1200,
+        title: 'Cafe',
+        note: null,
+        occurredAtMs: Date.now(),
+        createdAtMs: Date.now(),
+        updatedAtMs: Date.now(),
+        hasReceipt: false,
+        categoryId: 'c1',
+        categoryName: 'Food',
+        categoryIcon: '☕',
+        loanId: null,
+        loanName: null,
+        loanIcon: null,
+        memberId: 'm1',
+        memberDisplayName: 'Alex',
+        memberInitial: 'A',
+        memberColor: '#3B28CC',
+        createdByMemberId: 'm1',
+        creatorDisplayName: 'Alex',
+        receipt: null,
+      }),
+    );
+
+    useAppStore.getState().openTransactionDetail('tx-no-rec');
+    const { rerender } = await render(<TransactionDetailSheet />);
+    expect(await screen.findByText('Attach receipt')).toBeOnTheScreen();
+
+    mockGetTransactionDetail.mockReturnValue(
+      ok({
+        id: 'tx-has-rec',
+        householdId: 'h1',
+        type: 'expense',
+        amountCents: 1200,
+        title: 'Cafe',
+        note: null,
+        occurredAtMs: Date.now(),
+        createdAtMs: Date.now(),
+        updatedAtMs: Date.now(),
+        hasReceipt: true,
+        categoryId: 'c1',
+        categoryName: 'Food',
+        categoryIcon: '☕',
+        loanId: null,
+        loanName: null,
+        loanIcon: null,
+        memberId: 'm1',
+        memberDisplayName: 'Alex',
+        memberInitial: 'A',
+        memberColor: '#3B28CC',
+        createdByMemberId: 'm1',
+        creatorDisplayName: 'Alex',
+        receipt: {
+          id: 'r1',
+          merchant: 'Cafe',
+          purchasedAtMs: Date.now(),
+          currencyCode: 'USD',
+          totalCents: 1200,
+          taxCents: null,
+          lineItemCount: 1,
+        },
+      }),
+    );
+
+    await act(async () => {
+      useAppStore.getState().openTransactionDetail('tx-has-rec');
+    });
+    await rerender(<TransactionDetailSheet />);
+    expect(await screen.findByText('Replace receipt')).toBeOnTheScreen();
+  });
 });

@@ -1,4 +1,4 @@
-import { and, asc, eq, inArray, lte } from 'drizzle-orm';
+import { and, asc, eq, inArray, isNull, lte, ne } from 'drizzle-orm';
 import { AppState, type AppStateStatus } from 'react-native';
 import { db, registerWipeFence, truncateAllTables, type HearthDatabase } from '../../db/client';
 import {
@@ -37,6 +37,8 @@ import {
   type EntityType,
 } from './schemas';
 import { useAppStore } from '../../store/app-store';
+import { deleteReceiptFile } from '../receipts/files';
+import { enqueueOutbox } from './outbox';
 import { useSyncStore } from './store';
 
 const log = createLogger('sync');
@@ -422,11 +424,25 @@ export function createSyncEngine(deps: SyncEngineDependencies = {}): SyncEngine 
     });
   }
 
+  function compareReceiptVersion(
+    a: { readonly updatedAtMs: number; readonly createdAtMs: number; readonly id: string },
+    b: { readonly updatedAtMs: number; readonly createdAtMs: number; readonly id: string },
+  ): number {
+    if (a.updatedAtMs !== b.updatedAtMs) {
+      return a.updatedAtMs - b.updatedAtMs;
+    }
+    if (a.createdAtMs !== b.createdAtMs) {
+      return a.createdAtMs - b.createdAtMs;
+    }
+    return a.id.localeCompare(b.id);
+  }
+
   function mergeCollectionDocs(
     collectionName: SyncCollectionName,
     docs: readonly RemoteDocumentRecord[],
   ): number {
     let maxServerUpdatedAtMs = 0;
+    const filesToDeleteAfterCommit: string[] = [];
 
     dbInstance.transaction((tx) => {
       for (const docRecord of docs) {
@@ -655,43 +671,166 @@ export function createSyncEngine(deps: SyncEngineDependencies = {}): SyncEngine 
           }
           const remote = parsed.data;
           const local = tx.select().from(receipts).where(eq(receipts.id, remote.id)).get();
-          if (!local) {
-            tx.insert(receipts)
-              .values({
-                ...remote,
-                localImageUri: null,
-                ocrRawText: null,
-              })
-              .run();
-          } else if (remote.updatedAtMs > local.updatedAtMs) {
-            // Preserve local-only localImageUri and ocrRawText on remote merge.
-            tx.update(receipts)
-              .set({
-                merchant: remote.merchant,
-                purchasedAtMs: remote.purchasedAtMs,
-                currencyCode: remote.currencyCode,
-                totalCents: remote.totalCents,
-                taxCents: remote.taxCents,
-                lineItemsJson: remote.lineItemsJson,
-                storagePath: remote.storagePath,
-                updatedAtMs: remote.updatedAtMs,
-                deletedAtMs: remote.deletedAtMs,
-              })
-              .where(eq(receipts.id, remote.id))
-              .run();
-            tx.delete(syncOutbox)
+
+          if (remote.deletedAtMs !== null) {
+            if (!local) {
+              tx.insert(receipts)
+                .values({
+                  ...remote,
+                  localImageUri: null,
+                  ocrRawText: null,
+                })
+                .run();
+            } else if (remote.updatedAtMs > local.updatedAtMs) {
+              if (local.localImageUri) {
+                filesToDeleteAfterCommit.push(local.localImageUri);
+              }
+              tx.update(receipts)
+                .set({
+                  merchant: remote.merchant,
+                  purchasedAtMs: remote.purchasedAtMs,
+                  currencyCode: remote.currencyCode,
+                  totalCents: remote.totalCents,
+                  taxCents: remote.taxCents,
+                  lineItemsJson: remote.lineItemsJson,
+                  storagePath: remote.storagePath,
+                  localImageUri: null,
+                  updatedAtMs: remote.updatedAtMs,
+                  deletedAtMs: remote.deletedAtMs,
+                })
+                .where(eq(receipts.id, remote.id))
+                .run();
+              tx.delete(syncOutbox)
+                .where(
+                  and(
+                    eq(syncOutbox.entityType, 'receipt'),
+                    eq(syncOutbox.entityId, remote.id),
+                    lte(syncOutbox.clientUpdatedAtMs, remote.updatedAtMs),
+                  ),
+                )
+                .run();
+            }
+          } else {
+            const competingActive = tx
+              .select()
+              .from(receipts)
               .where(
                 and(
-                  eq(syncOutbox.entityType, 'receipt'),
-                  eq(syncOutbox.entityId, remote.id),
-                  lte(syncOutbox.clientUpdatedAtMs, remote.updatedAtMs),
+                  eq(receipts.householdId, remote.householdId),
+                  eq(receipts.transactionId, remote.transactionId),
+                  isNull(receipts.deletedAtMs),
+                  ne(receipts.id, remote.id),
                 ),
               )
-              .run();
+              .get();
+
+            if (competingActive && compareReceiptVersion(remote, competingActive) < 0) {
+              const deleteTs = Math.max(Date.now(), remote.updatedAtMs + 1);
+              const loser = {
+                ...remote,
+                updatedAtMs: deleteTs,
+                deletedAtMs: deleteTs,
+              };
+              if (!local) {
+                tx.insert(receipts)
+                  .values({
+                    ...loser,
+                    localImageUri: null,
+                    ocrRawText: null,
+                  })
+                  .run();
+              } else {
+                if (local.localImageUri) {
+                  filesToDeleteAfterCommit.push(local.localImageUri);
+                }
+                tx.update(receipts)
+                  .set({
+                    localImageUri: null,
+                    updatedAtMs: loser.updatedAtMs,
+                    deletedAtMs: loser.deletedAtMs,
+                  })
+                  .where(eq(receipts.id, remote.id))
+                  .run();
+              }
+              enqueueOutbox(tx, {
+                entityType: 'receipt',
+                entityId: loser.id,
+                householdId: loser.householdId,
+                op: 'delete',
+                payload: stripReceiptLocalFields(loser),
+                clientUpdatedAtMs: deleteTs,
+              });
+            } else {
+              if (competingActive) {
+                const deleteTs = Math.max(Date.now(), competingActive.updatedAtMs + 1);
+                const loser = {
+                  ...competingActive,
+                  updatedAtMs: deleteTs,
+                  deletedAtMs: deleteTs,
+                };
+                if (competingActive.localImageUri) {
+                  filesToDeleteAfterCommit.push(competingActive.localImageUri);
+                }
+                tx.update(receipts)
+                  .set({
+                    localImageUri: null,
+                    updatedAtMs: loser.updatedAtMs,
+                    deletedAtMs: loser.deletedAtMs,
+                  })
+                  .where(eq(receipts.id, competingActive.id))
+                  .run();
+                enqueueOutbox(tx, {
+                  entityType: 'receipt',
+                  entityId: competingActive.id,
+                  householdId: competingActive.householdId,
+                  op: 'delete',
+                  payload: stripReceiptLocalFields(loser),
+                  clientUpdatedAtMs: deleteTs,
+                });
+              }
+
+              if (!local) {
+                tx.insert(receipts)
+                  .values({
+                    ...remote,
+                    localImageUri: null,
+                    ocrRawText: null,
+                  })
+                  .run();
+              } else if (remote.updatedAtMs > local.updatedAtMs) {
+                tx.update(receipts)
+                  .set({
+                    merchant: remote.merchant,
+                    purchasedAtMs: remote.purchasedAtMs,
+                    currencyCode: remote.currencyCode,
+                    totalCents: remote.totalCents,
+                    taxCents: remote.taxCents,
+                    lineItemsJson: remote.lineItemsJson,
+                    storagePath: remote.storagePath,
+                    updatedAtMs: remote.updatedAtMs,
+                    deletedAtMs: remote.deletedAtMs,
+                  })
+                  .where(eq(receipts.id, remote.id))
+                  .run();
+                tx.delete(syncOutbox)
+                  .where(
+                    and(
+                      eq(syncOutbox.entityType, 'receipt'),
+                      eq(syncOutbox.entityId, remote.id),
+                      lte(syncOutbox.clientUpdatedAtMs, remote.updatedAtMs),
+                    ),
+                  )
+                  .run();
+              }
+            }
           }
         }
       }
     });
+
+    for (const uri of filesToDeleteAfterCommit) {
+      void deleteReceiptFile(uri);
+    }
 
     return maxServerUpdatedAtMs;
   }

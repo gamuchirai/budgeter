@@ -55,14 +55,14 @@ export default ({ config }: ConfigContext): ExpoConfig => ({
   icon: './assets/images/icon.png',
   scheme: 'hearth',
   userInterfaceStyle: 'light',
-  ios: {
-    supportsTablet: false,
-    bundleIdentifier: 'com.hearth.family',
-    usesAppleSignIn: true,
-    icon: './assets/expo.icon',
-    googleServicesFile:
-      process.env.GOOGLE_SERVICES_PLIST ?? './GoogleService-Info.plist',
-    ...(authLinkHost ? { associatedDomains: [`applinks:${authLinkHost}`] } : {}),
+  updates: {
+    url: 'https://u.expo.dev/43a0ff6f-7cb2-4110-9f78-dfe1c09aabb8',
+    enabled: true,
+    checkAutomatically: 'ON_LOAD',
+    fallbackToCacheTimeout: 0,
+  },
+  runtimeVersion: {
+    policy: 'appVersion',
   },
   android: {
     package: 'com.hearth.family',
@@ -98,6 +98,7 @@ export default ({ config }: ConfigContext): ExpoConfig => ({
   },
   plugins: [
     'expo-router',
+    'expo-status-bar',
     [
       'expo-splash-screen',
       {
@@ -112,16 +113,30 @@ export default ({ config }: ConfigContext): ExpoConfig => ({
         android: {
           kotlinVersion: '2.4.0',
         },
-        ios: {
-          useFrameworks: 'dynamic',
-        },
       },
     ],
     'expo-sqlite',
-    'expo-apple-authentication',
     '@react-native-firebase/app',
     '@react-native-firebase/auth',
+    '@react-native-firebase/crashlytics',
     '@react-native-google-signin/google-signin',
+    [
+      'expo-image-picker',
+      {
+        photosPermission:
+          'Allow Hearth to access your photo library to attach receipt images.',
+        cameraPermission: 'Allow Hearth to access your camera to scan receipts.',
+        microphonePermission: false,
+      },
+    ],
+    [
+      'expo-notifications',
+      {
+        icon: './assets/images/android-icon-monochrome.png',
+        color: '#3B28CC',
+        enableRemoteNotifications: false,
+      },
+    ],
     [
       'react-native-vision-camera',
       {

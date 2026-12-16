@@ -42,6 +42,7 @@ export function DatePickerSheet({
   onDismiss,
 }: DatePickerSheetProps) {
   const sheetRef = useRef<BottomSheetModal>(null);
+  const isPresentedRef = useRef(false);
   const { topInset, bottomPadding } = useOverlayInsets();
   const [overrideMonth, setOverrideMonth] = useState<{
     readonly year: number;
@@ -55,8 +56,10 @@ export function DatePickerSheet({
 
   useEffect(() => {
     if (visible) {
+      isPresentedRef.current = true;
       sheetRef.current?.present();
-    } else {
+    } else if (isPresentedRef.current) {
+      isPresentedRef.current = false;
       sheetRef.current?.dismiss();
     }
   }, [visible]);
@@ -92,6 +95,7 @@ export function DatePickerSheet({
   );
 
   const handleDismiss = useCallback(() => {
+    isPresentedRef.current = false;
     setOverrideMonth(null);
     onDismiss();
   }, [onDismiss]);
@@ -134,7 +138,7 @@ export function DatePickerSheet({
           <IconButton
             icon="close"
             accessibilityLabel="Close date picker"
-            onPress={onDismiss}
+            onPress={() => sheetRef.current?.dismiss()}
           />
         </View>
 

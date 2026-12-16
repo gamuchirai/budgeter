@@ -17,3 +17,5 @@ export const health = onRequest((_req, res) => {
     modelFallbackConfigured: Boolean(process.env.GEMINI_MODEL_FALLBACK),
   });
 });
+
+export { parseReceipt } from './receipts/parse-receipt';

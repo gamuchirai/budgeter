@@ -12,6 +12,7 @@ import {
 } from '../../db/schema';
 import { ok, storageErr, type Result, type StorageError } from '../../lib/result';
 import { generateUuid } from '../../lib/uuid';
+import { deleteReceiptFile } from '../receipts/files';
 import { enqueueOutbox, nextMonotonicTimestamp, toStorageFailure } from '../sync/outbox';
 import { stripReceiptLocalFields, transactionDocSchema } from '../sync/schemas';
 
@@ -508,6 +509,10 @@ export function softDeleteTransaction(
           payload: receiptPayload,
           clientUpdatedAtMs: receiptDeletedAtMs,
         });
+      }
+
+      if (linkedReceipt?.localImageUri) {
+        void deleteReceiptFile(linkedReceipt.localImageUri);
       }
 
       return ok(deleted);

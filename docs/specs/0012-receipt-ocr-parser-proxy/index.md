@@ -1,7 +1,7 @@
 # 0012. Receipt OCR and parser proxy
 
 **Date**: 2026-12-15
-**Status**: Proposed
+**Status**: In Progress
 
 ## Summary
 

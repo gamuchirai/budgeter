@@ -417,4 +417,42 @@ describe('QuickAddSheet', () => {
       expect(Number(style.minWidth)).toBeGreaterThanOrEqual(44);
     }
   });
+
+  it('opens after mounting closed, closes via Close button, and reopens cleanly', async () => {
+    await render(<QuickAddSheet />);
+    expect(screen.queryByText('Quick Add')).toBeNull();
+
+    await act(async () => {
+      useAppStore.getState().openQuickAdd('default');
+    });
+    expect(await screen.findByText('Quick Add')).toBeOnTheScreen();
+
+    await act(async () => {
+      fireEvent.press(screen.getByLabelText('Close Quick Add'));
+    });
+    expect(screen.queryByText('Quick Add')).toBeNull();
+    expect(useAppStore.getState().isQuickAddOpen).toBe(false);
+
+    await act(async () => {
+      useAppStore.getState().openQuickAdd('default');
+    });
+    expect(await screen.findByText('Quick Add')).toBeOnTheScreen();
+  });
+
+  it('shows Scan receipt button in expense mode and hides it in income and loan_payment modes', async () => {
+    useAppStore.getState().openQuickAdd('default');
+    await render(<QuickAddSheet />);
+
+    expect(await screen.findByLabelText('Scan receipt')).toBeOnTheScreen();
+
+    await act(async () => {
+      fireEvent.press(screen.getByText('Income'));
+    });
+    expect(screen.queryByLabelText('Scan receipt')).toBeNull();
+
+    await act(async () => {
+      fireEvent.press(screen.getByText('Loan Payment'));
+    });
+    expect(screen.queryByLabelText('Scan receipt')).toBeNull();
+  });
 });

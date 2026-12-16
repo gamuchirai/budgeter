@@ -42,12 +42,14 @@ describe('Hearth design tokens and configuration', () => {
     }
   });
 
-  // covers: AC-1
-  it('excludes deferred Slice 5 dark camera tokens from v1 light tokens', () => {
-    const serialized = JSON.stringify(rawTokens).toUpperCase();
-    expect(serialized).not.toContain('#0B0B10');
-    expect(serialized).not.toContain('#34D399');
-    expect(serialized).not.toContain('#8B7DFF');
+  // covers: AC-9
+  it('includes Slice 5 dark camera viewfinder tokens in tokens.json and tailwind.config.js', () => {
+    expect(rawTokens.colors.cameraBackdrop).toBe('#0B0B10');
+    expect(rawTokens.colors.ocrBounding).toBe('#34D399');
+    expect(rawTokens.colors.ocrScanline).toBe('#8B7DFF');
+    expect(tailwindConfig.theme.extend.colors.cameraBackdrop).toBe('#0B0B10');
+    expect(tailwindConfig.theme.extend.colors.ocrBounding).toBe('#34D399');
+    expect(tailwindConfig.theme.extend.colors.ocrScanline).toBe('#8B7DFF');
   });
 
   // covers: AC-2
