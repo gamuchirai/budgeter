@@ -852,8 +852,16 @@ function QuickAddSheetContent({
         amountCents,
         categoryId: selectedCategory.id,
         note: resolvedNote,
+        householdId: mutationRes.value.householdId,
+        occurredAtMs: mutationRes.value.occurredAtMs,
+        updatedAtMs: mutationRes.value.updatedAtMs,
+        dataRevisionBeforeBump: useAppStore.getState().dataRevision,
       });
       bumpDataRevision();
+      log.debug('QuickAdd post-bumpDataRevision', {
+        transactionId: mutationRes.value.id,
+        dataRevisionAfterBump: useAppStore.getState().dataRevision,
+      });
       useSyncStore.getState().refreshCountsFromDb();
       if (readCurrentUid()) {
         void syncEngine.flushOutbox(household.id);

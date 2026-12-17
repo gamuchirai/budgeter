@@ -5,10 +5,13 @@ import { useCallback, useMemo, useState } from 'react';
 
 import { useAuthStore } from '@/features/auth/store';
 import { syncEngine } from '@/features/sync/engine';
+import { createLogger } from '@/lib/logger';
 import { toLocalCalendarDate } from '@/lib/period';
 import { type StorageError } from '@/lib/result';
 import { useAppStore } from '@/store/app-store';
 import { getHomeDashboardSnapshot, type HomeDashboardSnapshot } from './queries';
+
+const log = createLogger('home');
 
 export type HomeLoadState = 'loading' | 'ready' | 'error' | 'validation_error';
 
@@ -58,7 +61,19 @@ export function useHomeDashboard(): UseHomeDashboardResult {
     void dataRevision;
     void refreshRevision;
     const currentDate = toLocalCalendarDate(new Date());
-    return getHomeDashboardSnapshot({ currentDate, selectedOffset });
+    const result = getHomeDashboardSnapshot({ currentDate, selectedOffset });
+    log.debug('Home snapshot recomputed', {
+      dataRevision,
+      refreshRevision,
+      selectedOffset,
+      ok: result.ok,
+      householdId: result.ok ? result.value?.household.id ?? null : null,
+      recentCount: result.ok ? result.value?.recentTransactions.length ?? 0 : 0,
+      topTxId: result.ok ? result.value?.recentTransactions[0]?.id ?? null : null,
+      periodStartMs: result.ok ? result.value?.selectedPeriod.startMs ?? null : null,
+      periodEndMs: result.ok ? result.value?.selectedPeriod.endMs ?? null : null,
+    });
+    return result;
   }, [authStatus, dataRevision, refreshRevision, selectedOffset]);
 
   const loadState: HomeLoadState =

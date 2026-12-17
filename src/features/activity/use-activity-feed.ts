@@ -11,7 +11,10 @@ import {
   type ActivityTransactionItem,
 } from '@/features/transactions/queries';
 import { toLocalCalendarDate } from '@/lib/period';
+import { createLogger } from '@/lib/logger';
 import { useAppStore } from '@/store/app-store';
+
+const log = createLogger('activity');
 
 const PAGE_SIZE = 50;
 const SEARCH_DEBOUNCE_MS = 150;
@@ -101,6 +104,15 @@ export function useActivityFeed() {
         hasMore: false,
       };
     }
+
+    log.debug('Activity snapshot recomputed', {
+      dataRevision,
+      refreshRevision,
+      householdId: ctx.household.id,
+      itemCount: pageRes.value.items.length,
+      topTxId: pageRes.value.items[0]?.id ?? null,
+      topTxOccurredAtMs: pageRes.value.items[0]?.occurredAtMs ?? null,
+    });
 
     return {
       loadState: 'ready' as const,
