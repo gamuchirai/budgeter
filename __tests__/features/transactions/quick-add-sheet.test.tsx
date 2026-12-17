@@ -455,4 +455,41 @@ describe('QuickAddSheet', () => {
     });
     expect(screen.queryByLabelText('Scan receipt')).toBeNull();
   });
+
+  it('opens DatePickerSheet from the date chip, picks a past calendar day, and saves local noon (AC-3)', async () => {
+    jest.useFakeTimers().setSystemTime(new Date(2026, 11, 17, 12, 0, 0, 0));
+    try {
+      useAppStore.getState().openQuickAdd('create');
+      await render(<QuickAddSheet />);
+
+      expect(await screen.findByLabelText('Date Today')).toBeOnTheScreen();
+
+      await act(async () => {
+        fireEvent.press(screen.getByLabelText('Date Today'));
+      });
+
+      expect(await screen.findByText('Select Date')).toBeOnTheScreen();
+
+      await act(async () => {
+        fireEvent.press(screen.getByLabelText('2026-12-3'));
+      });
+
+      expect(await screen.findByLabelText('Date Dec 3')).toBeOnTheScreen();
+
+      await act(async () => {
+        fireEvent.press(screen.getByText('+25'));
+      });
+      await act(async () => {
+        fireEvent.press(screen.getByText('Save Expense'));
+      });
+
+      expect(mockCreateTransaction).toHaveBeenCalledWith(
+        expect.objectContaining({
+          occurredAtMs: new Date(2026, 11, 3, 12, 0, 0, 0).getTime(),
+        }),
+      );
+    } finally {
+      jest.useRealTimers();
+    }
+  });
 });
