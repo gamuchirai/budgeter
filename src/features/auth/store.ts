@@ -88,6 +88,43 @@ let isSigningOut = false;
 
 const log = createLogger('auth');
 
+const USER_LOOKUP_RETRY_DELAYS_MS = [300, 900] as const;
+
+function isTransientLookupError(cause: unknown): boolean {
+  const diag = diagnoseError(cause);
+  return diag.category === 'offline_or_unreachable' || diag.category === 'timeout';
+}
+
+function waitMs(ms: number): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+async function getUserLookupWithRetry(
+  gateway: Awaited<ReturnType<typeof createFirestoreSyncGateway>>,
+  uid: string,
+): Promise<Awaited<ReturnType<typeof gateway.getUserLookup>>> {
+  let attempt = 0;
+  while (true) {
+    try {
+      return await gateway.getUserLookup(uid);
+    } catch (cause) {
+      if (!isTransientLookupError(cause) || attempt >= USER_LOOKUP_RETRY_DELAYS_MS.length) {
+        throw cause;
+      }
+      const delayMs = USER_LOOKUP_RETRY_DELAYS_MS[attempt];
+      const diag = diagnoseError(cause);
+      log.warn('Household lookup hit transient error, retrying', {
+        attempt: attempt + 1,
+        delayMs,
+        category: diag.category,
+        rawCode: diag.rawCode,
+      });
+      attempt += 1;
+      await waitMs(delayMs);
+    }
+  }
+}
+
 function hasCompleteLocalBootstrap(): boolean {
   try {
     const row = db
@@ -215,7 +252,7 @@ export const useAuthStore = create<AuthState>((set, get) => {
     try {
       const gateway = await createFirestoreSyncGateway();
       step = 'read_user_doc';
-      const lookup = await gateway.getUserLookup(user.uid);
+      const lookup = await getUserLookupWithRetry(gateway, user.uid);
       if (!lookup) {
         log.state('Auth status resolved', { status: 'needs_onboarding' });
         set({

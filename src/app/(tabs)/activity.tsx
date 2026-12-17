@@ -24,6 +24,7 @@ import { MemberFilterSheet } from '@/features/activity/components/MemberFilterSh
 import { useActivityFeed, type ActivityListItem } from '@/features/activity/use-activity-feed';
 import type { ActivityFilterType } from '@/features/transactions/queries';
 import { formatCurrencyCents } from '@/lib/currency';
+import { useTrackTabFocusPerf } from '@/lib/interaction-perf';
 import { useAppStore } from '@/store/app-store';
 import { colors, radii, spacing } from '@/theme/tokens';
 
@@ -36,6 +37,7 @@ const FILTER_OPTIONS: readonly { readonly value: ActivityFilterType; readonly la
 ];
 
 export default function ActivityScreen() {
+  useTrackTabFocusPerf('activity');
   const tabBarClearance = useTabBarClearance();
   const {
     searchInput,

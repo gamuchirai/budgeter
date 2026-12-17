@@ -7,6 +7,7 @@ import { LoanDetailSheet } from '@/features/loans/components/LoanDetailSheet';
 import { LoanFormModal } from '@/features/loans/components/LoanFormModal';
 import { LoanSummaryCard } from '@/features/loans/components/LoanSummaryCard';
 import { useLoansDashboard } from '@/features/loans/use-loans-dashboard';
+import { useTrackTabFocusPerf } from '@/lib/interaction-perf';
 import { colors, spacing } from '@/theme/tokens';
 
 /**
@@ -14,6 +15,7 @@ import { colors, spacing } from '@/theme/tokens';
  * sequential CRUD modals, and `QuickAddSheet` `Loan Payment` mode.
  */
 export default function LoansScreen() {
+  useTrackTabFocusPerf('loans');
   const tabBarClearance = useTabBarClearance();
   const {
     loadState,

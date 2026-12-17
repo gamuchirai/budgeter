@@ -4,6 +4,7 @@ import {
   BottomSheetModal,
   BottomSheetScrollView,
   BottomSheetTextInput,
+  useBottomSheetTimingConfigs,
   type BottomSheetBackdropProps,
   type BottomSheetFooterProps,
 } from '@gorhom/bottom-sheet';
@@ -43,6 +44,7 @@ import { attachOrReplaceReceipt } from '@/features/receipts/repository';
 import { generateUuid } from '@/lib/uuid';
 import { syncEngine } from '@/features/sync/engine';
 import { useSyncStore } from '@/features/sync/store';
+import { clearInteractionMark, markInteractionStage } from '@/lib/interaction-perf';
 import { createLogger } from '@/lib/logger';
 import { toLocalCalendarDate, type LocalCalendarDate } from '@/lib/period';
 import { useAppStore, type QuickAddMode } from '@/store/app-store';
@@ -127,14 +129,176 @@ function resolveDefaultUnpaidLoan(
   );
 }
 
+function loadQuickAddInitialData(params: {
+  readonly isQuickAddOpen: boolean;
+  readonly quickAddMode: QuickAddMode;
+  readonly quickAddLoanId: string | null;
+  readonly quickAddEditingTransactionId: string | null;
+}): QuickAddInitialData {
+  const { isQuickAddOpen, quickAddMode, quickAddLoanId, quickAddEditingTransactionId } = params;
+  const todayDate = toLocalCalendarDate();
+  if (!isQuickAddOpen) {
+    return {
+      status: 'closed',
+      household: null,
+      actorMember: null,
+      members: [],
+      allCategories: [],
+      unpaidLoans: [],
+      mode: quickAddMode,
+      rawInput: '',
+      selectedCategoryId: null,
+      selectedLoanId: null,
+      selectedMemberId: null,
+      selectedDate: todayDate,
+      existingOccurredAtMs: null,
+      titleInput: '',
+      noteInput: '',
+      isNoteExpanded: false,
+    };
+  }
+
+  const startedAtMs = Date.now();
+  const ctxRes = resolveActiveHouseholdContext(readCurrentUid());
+  if (!ctxRes.ok || !ctxRes.value) {
+    markInteractionStage('quick_add_open', 'queries_ready', {
+      queryDurationMs: Date.now() - startedAtMs,
+      hasHousehold: false,
+    });
+    return {
+      status: 'ready',
+      household: null,
+      actorMember: null,
+      members: [],
+      allCategories: [],
+      unpaidLoans: [],
+      mode: quickAddMode,
+      rawInput: '',
+      selectedCategoryId: null,
+      selectedLoanId: null,
+      selectedMemberId: null,
+      selectedDate: todayDate,
+      existingOccurredAtMs: null,
+      titleInput: '',
+      noteInput: '',
+      isNoteExpanded: false,
+    };
+  }
+
+  const ctx = ctxRes.value;
+  const catRes = listActiveCategories(ctx.household.id);
+  const activeCats = catRes.ok ? catRes.value : [];
+  const unpaidLoans =
+    !quickAddEditingTransactionId && quickAddMode === 'loan_payment'
+      ? (() => {
+          const loansRes = getLoansDashboardSnapshot({
+            currentDate: todayDate,
+            householdId: ctx.household.id,
+          });
+          return loansRes.ok && loansRes.value
+            ? loansRes.value.loans.filter((item) => item.remainingPrincipalCents > 0)
+            : [];
+        })()
+      : [];
+  const decimals = getCurrencyDecimals(ctx.household.baseCurrency);
+
+  if (quickAddEditingTransactionId) {
+    const detailRes = getTransactionDetail({
+      householdId: ctx.household.id,
+      transactionId: quickAddEditingTransactionId,
+    });
+    if (!detailRes.ok) {
+      return {
+        status: 'not_found',
+        household: ctx.household,
+        actorMember: ctx.actorMember,
+        members: ctx.members,
+        allCategories: activeCats,
+        unpaidLoans,
+        mode: quickAddMode,
+        rawInput: '',
+        selectedCategoryId: null,
+        selectedLoanId: null,
+        selectedMemberId: null,
+        selectedDate: todayDate,
+        existingOccurredAtMs: null,
+        titleInput: '',
+        noteInput: '',
+        isNoteExpanded: false,
+      };
+    }
+    const detail = detailRes.value;
+    const editMode: QuickAddMode = detail.type === 'income' ? 'income' : 'expense';
+    const matchingCat = activeCats.find(
+      (c) => c.id === detail.categoryId && c.kind === editMode,
+    );
+    markInteractionStage('quick_add_open', 'queries_ready', {
+      queryDurationMs: Date.now() - startedAtMs,
+      mode: editMode,
+      isEditing: true,
+    });
+    return {
+      status: 'ready',
+      household: ctx.household,
+      actorMember: ctx.actorMember,
+      members: ctx.members,
+      allCategories: activeCats,
+      unpaidLoans,
+      mode: editMode,
+      rawInput: formatMinorUnitsToRawInput(detail.amountCents, decimals),
+      selectedCategoryId: matchingCat ? matchingCat.id : null,
+      selectedLoanId: null,
+      selectedMemberId: detail.memberId,
+      selectedDate: toLocalCalendarDate(new Date(detail.occurredAtMs)),
+      existingOccurredAtMs: detail.occurredAtMs,
+      titleInput: detail.title,
+      noteInput: detail.note ?? '',
+      isNoteExpanded: detail.note !== null,
+    };
+  }
+
+  const defaultLoan = resolveDefaultUnpaidLoan(unpaidLoans, quickAddLoanId);
+  const initialRawInput =
+    quickAddMode === 'loan_payment' && defaultLoan?.loan.minimumPaymentCents
+      ? formatCentsForInput(defaultLoan.loan.minimumPaymentCents, ctx.household.baseCurrency)
+      : '';
+
+  const latestRes =
+    quickAddMode === 'expense' || quickAddMode === 'income'
+      ? getLatestCategoryForType({
+          householdId: ctx.household.id,
+          kind: quickAddMode,
+        })
+      : null;
+
+  markInteractionStage('quick_add_open', 'queries_ready', {
+    queryDurationMs: Date.now() - startedAtMs,
+    mode: quickAddMode,
+    isEditing: false,
+  });
+
+  return {
+    status: 'ready',
+    household: ctx.household,
+    actorMember: ctx.actorMember,
+    members: ctx.members,
+    allCategories: activeCats,
+    unpaidLoans,
+    mode: quickAddMode,
+    rawInput: initialRawInput,
+    selectedCategoryId: latestRes && latestRes.ok ? latestRes.value : null,
+    selectedLoanId: defaultLoan ? defaultLoan.loan.id : null,
+    selectedMemberId: ctx.actorMember.id,
+    selectedDate: todayDate,
+    existingOccurredAtMs: null,
+    titleInput: '',
+    noteInput: '',
+    isNoteExpanded: false,
+  };
+}
+
 /** Global Quick Add bottom sheet for creating and editing Expense, Income, and Loan Payment entries. */
 export function QuickAddSheet() {
-  const sheetRef = useRef<BottomSheetModal>(null);
-  const isPresentedRef = useRef(false);
-  const submitLockRef = useRef(false);
-  const { topInset, bottomPadding } = useOverlayInsets();
-  const { fontFallback } = useThemeFont();
-
   const isQuickAddOpen = useAppStore((s) => s.isQuickAddOpen);
   const quickAddMode = useAppStore((s) => s.quickAddMode);
   const quickAddLoanId = useAppStore((s) => s.quickAddLoanId);
@@ -143,149 +307,77 @@ export function QuickAddSheet() {
   const bumpDataRevision = useAppStore((s) => s.bumpDataRevision);
   const showToast = useAppStore((s) => s.showToast);
 
-  const initialData = useMemo<QuickAddInitialData>(() => {
-    const todayDate = toLocalCalendarDate();
-    if (!isQuickAddOpen) {
-      return {
-        status: 'closed',
-        household: null,
-        actorMember: null,
-        members: [],
-        allCategories: [],
-        unpaidLoans: [],
-        mode: quickAddMode,
-        rawInput: '',
-        selectedCategoryId: null,
-        selectedLoanId: null,
-        selectedMemberId: null,
-        selectedDate: todayDate,
-        existingOccurredAtMs: null,
-        titleInput: '',
-        noteInput: '',
-        isNoteExpanded: false,
-      };
-    }
+  const initialData = useMemo<QuickAddInitialData>(
+    () =>
+      loadQuickAddInitialData({
+        isQuickAddOpen,
+        quickAddMode,
+        quickAddLoanId,
+        quickAddEditingTransactionId,
+      }),
+    [isQuickAddOpen, quickAddEditingTransactionId, quickAddMode, quickAddLoanId],
+  );
 
-    const ctxRes = resolveActiveHouseholdContext(readCurrentUid());
-    if (!ctxRes.ok || !ctxRes.value) {
-      return {
-        status: 'ready',
-        household: null,
-        actorMember: null,
-        members: [],
-        allCategories: [],
-        unpaidLoans: [],
-        mode: quickAddMode,
-        rawInput: '',
-        selectedCategoryId: null,
-        selectedLoanId: null,
-        selectedMemberId: null,
-        selectedDate: todayDate,
-        existingOccurredAtMs: null,
-        titleInput: '',
-        noteInput: '',
-        isNoteExpanded: false,
-      };
-    }
-
-    const ctx = ctxRes.value;
-    const catRes = listActiveCategories(ctx.household.id);
-    const activeCats = catRes.ok ? catRes.value : [];
-    const loansRes = getLoansDashboardSnapshot({
-      currentDate: todayDate,
-      householdId: ctx.household.id,
-    });
-    const unpaidLoans =
-      loansRes.ok && loansRes.value
-        ? loansRes.value.loans.filter((item) => item.remainingPrincipalCents > 0)
-        : [];
-    const decimals = getCurrencyDecimals(ctx.household.baseCurrency);
-
-    if (quickAddEditingTransactionId) {
-      const detailRes = getTransactionDetail({
-        householdId: ctx.household.id,
+  useEffect(() => {
+    if (isQuickAddOpen && initialData.status === 'not_found') {
+      log.warn('QuickAdd target transaction not found', {
         transactionId: quickAddEditingTransactionId,
       });
-      if (!detailRes.ok) {
-        return {
-          status: 'not_found',
-          household: ctx.household,
-          actorMember: ctx.actorMember,
-          members: ctx.members,
-          allCategories: activeCats,
-          unpaidLoans,
-          mode: quickAddMode,
-          rawInput: '',
-          selectedCategoryId: null,
-          selectedLoanId: null,
-          selectedMemberId: null,
-          selectedDate: todayDate,
-          existingOccurredAtMs: null,
-          titleInput: '',
-          noteInput: '',
-          isNoteExpanded: false,
-        };
-      }
-      const detail = detailRes.value;
-      const editMode: QuickAddMode = detail.type === 'income' ? 'income' : 'expense';
-      const matchingCat = activeCats.find(
-        (c) => c.id === detail.categoryId && c.kind === editMode,
-      );
-      return {
-        status: 'ready',
-        household: ctx.household,
-        actorMember: ctx.actorMember,
-        members: ctx.members,
-        allCategories: activeCats,
-        unpaidLoans,
-        mode: editMode,
-        rawInput: formatMinorUnitsToRawInput(detail.amountCents, decimals),
-        selectedCategoryId: matchingCat ? matchingCat.id : null,
-        selectedLoanId: null,
-        selectedMemberId: detail.memberId,
-        selectedDate: toLocalCalendarDate(new Date(detail.occurredAtMs)),
-        existingOccurredAtMs: detail.occurredAtMs,
-        titleInput: detail.title,
-        noteInput: detail.note ?? '',
-        isNoteExpanded: detail.note !== null,
-      };
+      closeQuickAdd();
+      bumpDataRevision();
+      showToast('This transaction was already deleted');
     }
+  }, [
+    isQuickAddOpen,
+    initialData.status,
+    quickAddEditingTransactionId,
+    closeQuickAdd,
+    bumpDataRevision,
+    showToast,
+  ]);
 
-    const defaultLoan = resolveDefaultUnpaidLoan(unpaidLoans, quickAddLoanId);
-    const initialRawInput =
-      quickAddMode === 'loan_payment' && defaultLoan?.loan.minimumPaymentCents
-        ? formatCentsForInput(defaultLoan.loan.minimumPaymentCents, ctx.household.baseCurrency)
-        : '';
+  if (!isQuickAddOpen || initialData.status !== 'ready') {
+    return null;
+  }
 
-    const latestRes =
-      quickAddMode === 'expense' || quickAddMode === 'income'
-        ? getLatestCategoryForType({
-            householdId: ctx.household.id,
-            kind: quickAddMode,
-          })
-        : null;
+  const sessionKey = `${quickAddEditingTransactionId ?? 'create'}:${quickAddMode}:${quickAddLoanId ?? ''}`;
 
-    return {
-      status: 'ready',
-      household: ctx.household,
-      actorMember: ctx.actorMember,
-      members: ctx.members,
-      allCategories: activeCats,
-      unpaidLoans,
-      mode: quickAddMode,
-      rawInput: initialRawInput,
-      selectedCategoryId: latestRes && latestRes.ok ? latestRes.value : null,
-      selectedLoanId: defaultLoan ? defaultLoan.loan.id : null,
-      selectedMemberId: ctx.actorMember.id,
-      selectedDate: todayDate,
-      existingOccurredAtMs: null,
-      titleInput: '',
-      noteInput: '',
-      isNoteExpanded: false,
-    };
-  }, [isQuickAddOpen, quickAddEditingTransactionId, quickAddMode, quickAddLoanId]);
+  return (
+    <QuickAddSheetContent
+      key={sessionKey}
+      initialData={initialData}
+      quickAddLoanId={quickAddLoanId}
+      quickAddEditingTransactionId={quickAddEditingTransactionId}
+      closeQuickAdd={closeQuickAdd}
+      bumpDataRevision={bumpDataRevision}
+      showToast={showToast}
+    />
+  );
+}
 
-  const [lastSessionKey, setLastSessionKey] = useState<string>('closed');
+interface QuickAddSheetContentProps {
+  readonly initialData: QuickAddInitialData;
+  readonly quickAddLoanId: string | null;
+  readonly quickAddEditingTransactionId: string | null;
+  readonly closeQuickAdd: () => void;
+  readonly bumpDataRevision: () => void;
+  readonly showToast: (message: string) => void;
+}
+
+function QuickAddSheetContent({
+  initialData,
+  quickAddLoanId,
+  quickAddEditingTransactionId,
+  closeQuickAdd,
+  bumpDataRevision,
+  showToast,
+}: QuickAddSheetContentProps) {
+  const sheetRef = useRef<BottomSheetModal>(null);
+  const isPresentedRef = useRef(false);
+  const submitLockRef = useRef(false);
+  const { topInset, bottomPadding } = useOverlayInsets();
+  const { fontFallback } = useThemeFont();
+
   const [mode, setMode] = useState<QuickAddMode>(initialData.mode);
   const [rawInput, setRawInput] = useState(initialData.rawInput);
   const [selectedCategoryId, setSelectedCategoryId] = useState<string | null>(
@@ -314,34 +406,6 @@ export function QuickAddSheet() {
   const isOnline = useSyncStore.getState?.()?.syncStatus !== 'offline';
   const receiptDraftRef = useRef<ReceiptScanCompletion | null>(null);
 
-  // Sync form draft state when the sheet opens for a new create/edit session
-  const currentSessionKey = isQuickAddOpen
-    ? `open:${quickAddEditingTransactionId ?? 'create'}:${quickAddMode}:${quickAddLoanId ?? ''}`
-    : 'closed';
-  if (lastSessionKey !== currentSessionKey) {
-    setLastSessionKey(currentSessionKey);
-    if (initialData.status === 'ready') {
-      setMode(initialData.mode);
-      setRawInput(initialData.rawInput);
-      setSelectedCategoryId(initialData.selectedCategoryId);
-      setSelectedLoanId(initialData.selectedLoanId);
-      setIsExtraPrincipal(false);
-      setHasManualAmountEdit(false);
-      setSelectedMemberId(initialData.selectedMemberId);
-      setSelectedDate(initialData.selectedDate);
-      setTitleInput(initialData.titleInput);
-      setNoteInput(initialData.noteInput);
-      setIsNoteExpanded(initialData.isNoteExpanded);
-      setIsTextInputFocused(false);
-      setIsDatePickerOpen(false);
-      setScannerOpen(false);
-      setReceiptDraft(null);
-      setReceiptPillExpanded(false);
-      setForeignAmountConfirmed(true);
-      setZeroTotalDismissed(false);
-    }
-  }
-
   const isEditing = Boolean(quickAddEditingTransactionId);
   const today = useMemo(() => toLocalCalendarDate(), []);
 
@@ -359,29 +423,24 @@ export function QuickAddSheet() {
   }, []);
 
   useEffect(() => {
-    if (initialData.status === 'closed') {
-      if (isPresentedRef.current) {
-        isPresentedRef.current = false;
-        sheetRef.current?.dismiss();
-      }
-      return;
-    }
-    if (initialData.status === 'not_found') {
-      log.warn('QuickAdd target transaction not found', {
-        transactionId: quickAddEditingTransactionId,
-      });
-      closeQuickAdd();
-      bumpDataRevision();
-      showToast('This transaction was already deleted');
-      return;
-    }
     log.action('QuickAddSheet opened', {
       mode: initialData.mode,
       isEditing: Boolean(quickAddEditingTransactionId),
     });
+    markInteractionStage('quick_add_open', 'present_called', {
+      mode: initialData.mode,
+      isEditing: Boolean(quickAddEditingTransactionId),
+    });
     isPresentedRef.current = true;
-    sheetRef.current?.present();
-  }, [initialData.status, initialData.mode, quickAddEditingTransactionId, closeQuickAdd, bumpDataRevision, showToast]);
+    const sheet = sheetRef.current;
+    sheet?.present();
+    return () => {
+      if (isPresentedRef.current) {
+        isPresentedRef.current = false;
+        sheet?.dismiss();
+      }
+    };
+  }, [initialData.mode, quickAddEditingTransactionId]);
 
   const handleDismiss = useCallback(() => {
     isPresentedRef.current = false;
@@ -399,7 +458,25 @@ export function QuickAddSheet() {
     closeQuickAdd();
   }, [closeQuickAdd]);
 
-  const { household, actorMember, members, allCategories, unpaidLoans } = initialData;
+  const {
+    household,
+    actorMember,
+    members,
+    allCategories,
+    unpaidLoans: initialUnpaidLoans,
+  } = initialData;
+  const unpaidLoans = useMemo(() => {
+    if (initialUnpaidLoans.length > 0 || !household || mode !== 'loan_payment') {
+      return initialUnpaidLoans;
+    }
+    const loansRes = getLoansDashboardSnapshot({
+      currentDate: today,
+      householdId: household.id,
+    });
+    return loansRes.ok && loansRes.value
+      ? loansRes.value.loans.filter((item) => item.remainingPrincipalCents > 0)
+      : [];
+  }, [initialUnpaidLoans, household, mode, today]);
   const currencyCode = household?.baseCurrency ?? 'USD';
   const decimals = getCurrencyDecimals(currencyCode);
   const quickChips = useMemo(() => getQuickAddChips(currencyCode), [currencyCode]);
@@ -876,6 +953,9 @@ export function QuickAddSheet() {
     ],
   );
 
+  const sheetAnimationConfigs = useBottomSheetTimingConfigs({
+    duration: 200,
+  });
   const keypadRows = decimals === 0 ? KEYPAD_ROWS_ZERO_DECIMAL : KEYPAD_ROWS_DECIMAL;
   const bodyType = typography.body;
   const inputFontFamily = fontFallback ? undefined : bodyType.fontFamily;
@@ -888,8 +968,20 @@ export function QuickAddSheet() {
         topInset={topInset}
         enableDynamicSizing={false}
         enablePanDownToClose
+        animationConfigs={sheetAnimationConfigs}
         keyboardBehavior="interactive"
         keyboardBlurBehavior="restore"
+        onAnimate={(_fromIndex, toIndex) => {
+          if (toIndex >= 0) {
+            markInteractionStage('quick_add_open', 'sheet_animating');
+          }
+        }}
+        onChange={(index) => {
+          if (index >= 0) {
+            markInteractionStage('quick_add_open', 'sheet_visible');
+            clearInteractionMark('quick_add_open');
+          }
+        }}
         onDismiss={handleDismiss}
         backdropComponent={renderBackdrop}
         footerComponent={renderFooter}

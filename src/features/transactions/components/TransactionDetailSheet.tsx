@@ -2,6 +2,7 @@ import {
   BottomSheetBackdrop,
   BottomSheetModal,
   BottomSheetScrollView,
+  useBottomSheetTimingConfigs,
   type BottomSheetBackdropProps,
 } from '@gorhom/bottom-sheet';
 import { getApp } from '@react-native-firebase/app';
@@ -37,6 +38,7 @@ import { syncEngine } from '@/features/sync/engine';
 import { useSyncStore } from '@/features/sync/store';
 import { generateUuid } from '@/lib/uuid';
 import { formatCurrencyCents } from '@/lib/currency';
+import { clearInteractionMark, markInteractionStage } from '@/lib/interaction-perf';
 import { createLogger } from '@/lib/logger';
 import { formatShortCalendarDate, toLocalCalendarDate } from '@/lib/period';
 import { useAppStore } from '@/store/app-store';
@@ -145,6 +147,7 @@ export function TransactionDetailSheet() {
     log.action('TransactionDetailSheet opened', {
       transactionId: activeDetailTransactionId,
     });
+    markInteractionStage('transaction_detail_open', 'present_called');
     isPresentedRef.current = true;
     sheetRef.current?.present();
   }, [queryState.status, activeDetailTransactionId, closeTransactionDetail, bumpDataRevision, showToast]);
@@ -310,12 +313,28 @@ export function TransactionDetailSheet() {
     ? formatShortCalendarDate(toLocalCalendarDate(new Date(detail.occurredAtMs)), true)
     : '';
 
+  const sheetAnimationConfigs = useBottomSheetTimingConfigs({
+    duration: 200,
+  });
+
   return (
     <BottomSheetModal
       ref={sheetRef}
       topInset={topInset}
       enableDynamicSizing
       enablePanDownToClose
+      animationConfigs={sheetAnimationConfigs}
+      onAnimate={(_fromIndex, toIndex) => {
+        if (toIndex >= 0) {
+          markInteractionStage('transaction_detail_open', 'sheet_animating');
+        }
+      }}
+      onChange={(index) => {
+        if (index >= 0) {
+          markInteractionStage('transaction_detail_open', 'sheet_visible');
+          clearInteractionMark('transaction_detail_open');
+        }
+      }}
       onDismiss={handleDismiss}
       backdropComponent={renderBackdrop}
       handleIndicatorStyle={{ backgroundColor: colors.grabber, width: 40, height: 4 }}

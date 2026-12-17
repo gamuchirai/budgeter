@@ -5,24 +5,35 @@
 
 ---
 
-## 1. Verification Status & Skill Commands Overview
+## 1. Verification Tracker & Skill Commands
 
-| Spec | Feature | Status in `scope.md` / `verify.md` | Skill Commands to Run Next | Mark Done In | Native EAS Android Verification |
-|---|---|---|---|---|---|
-| [0001](#spec-0001--stack--architecture) | Stack & architecture | `decide`, `scaffold`, `test` ticked; `verify.md` unchecked | `/check verify stack & architecture` (optional) · `/sync` | [verify.md](specs/0001-stack-architecture/verify.md) · [scope.md](scope/scope.md#L31-L37) | **Waiting for native verification** (dev client boot, native modules, no client API keys) |
-| [0002](#spec-0002--design-system--ui-foundation) | Design system & UI foundation | `Test it` ticked; `Verify it` unticked (`verify.md`: 2 native UI checks `[ ]`) | `/check verify design system & UI foundation` | [verify.md](specs/0002-design-system-ui-foundation/verify.md) · [scope.md](scope/scope.md#L58-L69) | **Waiting for native verification** (`GlassBar` Android surface, `HeroGradientCard` glow, OS font scale `> 1.5x`, `__DEV__ = false`) |
-| [0003](#spec-0003--data-model--local-sync) | Data model & local sync | `Verify it` & `Test it` ticked in `scope.md`; 2 edge checks `[ ]` in `verify.md` | `/check verify data model & local sync` (for remaining 2 edge items) · `/sync` | [verify.md](specs/0003-data-model-local-sync/verify.md) · [scope.md](scope/scope.md#L44-L56) | **Waiting for native verification** (reset day `29/30/31` + DST, corrupt sync doc handling, offline/online Android SQLite + Firestore) |
-| [0004](#spec-0004--authentication--household-onboarding) | Auth & household onboarding (`GA`) | `Test it` ticked; `Verify it`, `Review it`, `Document it` unticked (`verify.md`: all 8 UI checks `[ ]`) | `/check verify authentication & household onboarding` · `/check review authentication & household onboarding` · `/document pr` (or `/document changelog`) | [verify.md](specs/0004-auth-household-onboarding/verify.md) · [scope.md](scope/scope.md#L85-L99) | **Waiting for native verification** (Google Sign-In, Magic Link, deep links, offline boot, onboarding, rate limits, wipe) |
-| [0005](#spec-0005--navigation-shell--home-dashboard) | Navigation shell & Home dashboard | `Test it` ticked; `Verify it` unticked (`verify.md`: all `[ ]`) | `/check verify navigation shell & home dashboard` | [verify.md](specs/0005-navigation-shell-home-dashboard/verify.md) · [scope.md](scope/scope.md#L101-L112) | **Waiting for native verification** (tab bar, `+` FAB, Home Safe to Spend, period picker, loan banner, Recent, Family Hub trigger) |
-| [0006](#spec-0006--quick-add-sheet--activity-ledger) | Quick Add sheet & Activity ledger | `Test it` ticked; `Verify it` unticked (`verify.md`: all `[ ]`) | `/check verify quick add sheet & activity ledger` | [verify.md](specs/0006-quick-add-activity-ledger/verify.md) · [scope.md](scope/scope.md#L116-L128) | **Waiting for native verification** (Quick Add keypad/chips/keyboard collapse, DatePicker, Activity search/filters/pagination, Detail Edit/Delete) |
-| [0007](#spec-0007--monthly-budgets--alerts) | Monthly budgets & alerts | `Verify it` & `Test it` unticked (`verify.md`: all `[ ]`) | `/check verify monthly budgets & alerts` · `/test monthly budgets & alerts` | [verify.md](specs/0007-monthly-budgets-alerts/verify.md) · [scope.md](scope/scope.md#L132-L144) | **Waiting for native verification** (Budgets tab, summary, progress colors, alert banner dismiss/escalate, Detail/Form/Category modals, Copy from last month) |
-| [0008](#spec-0008--loans-tracker--payment-logging) | Loans tracker & payment logging | `Verify it` & `Test it` unticked (`verify.md`: all `[ ]`) | `/check verify loans tracker & payment logging` · `/test loans tracker & payment logging` | [verify.md](specs/0008-loans-tracker-payment-logging/verify.md) · [scope.md](scope/scope.md#L148-L159) | **Waiting for native verification** (Loans tab, Add/Edit/Delete Loan, `Due soon`/`Overdue`/`Paid Off`, `Log Payment` & `Loan Payment` mode, Extra Principal, Overpay) |
-| [0009](#spec-0009--centralized-user-action--feedback-logger) | Centralized user action & feedback logger | Cross-cutting standard; `verify.md` unchecked `[ ]` | `/check verify user action logger` · `/sync` | [verify.md](specs/0009-user-action-logger/verify.md) · [spec](specs/0009-user-action-logger/index.md) | **Waiting for native verification** (Metro dev logs, `adb logcat`, release `__DEV__ === false` suppression & redaction) |
-| [0010](#spec-0010--ui-refinement--demo-parity) | UI refinement & demo parity | `Test it` ticked; `Verify it` unticked (`verify.md`: 9 native UI checks `[ ]`) | `/check verify ui refinement & demo parity` | [verify.md](specs/0010-ui-refinement-demo-parity/verify.md) · [scope.md](scope/scope.md#L163-L174) | **Waiting for native verification** (tab bottom clearance, FAB geometry, 320dp width, safe areas, Android IME keyboard reachability) |
-| [0011](#spec-0011--family-hub--household-settings) | Family Hub & household settings | `Test it` ticked; `Verify it` unticked (`verify.md`: all `[ ]`) | `/check verify family hub & household settings` | [verify.md](specs/0011-family-hub-household-settings/verify.md) · [scope.md](scope/scope.md#L196-L207) | **Waiting for native verification** (per-member Earned/Spent, Former member, admin Copy/Share, Edit settings currency lock vs reset day, alert toggles, Retry Sync) |
-| [0012](#spec-0012--receipt-ocr--parser-proxy) | Receipt OCR & parser proxy (`GA`) | `Test it` ticked & all 5 CLI checks `[x]` in `verify.md`; `Verify it`, `Review it`, `Document it` unticked (all 8 native UI checks `[ ]`) | `/check verify receipt ocr & parser proxy` · `/check review receipt ocr & parser proxy` · `/document pr` (or `/document changelog`) | [verify.md](specs/0012-receipt-ocr-parser-proxy/verify.md) · [scope.md](scope/scope.md#L178-L192) | **Waiting for native verification** (VisionCamera, ImagePicker, ML Kit OCR, PII redaction, `/parseReceipt`, regex fallback, foreign currency, `ReceiptViewerSheet`) |
-| [0013](#spec-0013--receipt-details-sync--local-bill-reminders) | Receipt details sync & local bill reminders | **Proposed (`planned · needs a decision` in `scope.md`)** | `/architect receipt cloud storage & bill reminders` (to ratify) → `/develop receipt details sync and local bill reminders` → `/check verify` → `/test` | [spec](specs/0013-receipt-details-sync-bill-reminders.md) · [scope.md](scope/scope.md#L211-L214) | **Pending `/develop`** — planned procedure included below |
-| [0014](#spec-0014--native-dependency-freeze--ota-updates) | Native dependency freeze & OTA updates | `Test it` ticked; `Verify it` unticked (`verify.md`: all `[ ]`) | `/check verify native dependency freeze & OTA updates` | [verify.md](specs/0014-ota-updates-native-dependency-lock/verify.md) · [scope.md](scope/scope.md#L71-L81) | **Waiting for native verification** (EAS Android build permissions, `FamilyHub` version/channel footer, `eas update` OTA, release Crashlytics PII scrubbing) |
+_Synced against all `docs/specs/*/verify.md` checklists and [scope.md](scope/scope.md). Completed items sit at the bottom._
+
+**Refresh tracker prompt** (copy and paste in chat after updating any `verify.md` or `scope.md`):
+```text
+Sync the tracker in docs/verification-guide.md with docs/specs/*/verify.md and docs/scope/scope.md, and move any 100% done rows to the bottom.
+```
+
+- **Overall `verify.md` checks**: **37 / 158 done** (**121 not done**) across 13 `verify.md` files (Spec `0013` is still proposed and has no `verify.md` yet).
+- **Fully verified (`verify.md` 100% `[x]`)**: **2 / 13** (`0001`, `0003`) · **Partially verified**: **4 / 13** (`0002`, `0004`, `0010`, `0012`) · **Not started**: **7 / 13** (`0005`–`0009`, `0011`, `0014`).
+- **Scope (`scope.md`) status**: **1 / 14** marked `done` (`0014`), **12** `in-progress`, **1** `needs a decision` (`0013`).
+
+| Spec | Feature | Progress | Status | Next Command |
+|---|---|---|---|---|
+| [0002](#spec-0002--design-system--ui-foundation) | Design system & UI foundation | [7/9](specs/0002-design-system-ui-foundation/verify.md) (2 left) | In progress | `/check verify design system & UI foundation` |
+| [0004](#spec-0004--authentication--household-onboarding) | Auth & household onboarding (`GA`) | [2/10](specs/0004-auth-household-onboarding/verify.md) (8 left) | In progress | `/check verify authentication & household onboarding` |
+| [0005](#spec-0005--navigation-shell--home-dashboard) | Navigation shell & Home dashboard | [0/13](specs/0005-navigation-shell-home-dashboard/verify.md) | Not done | `/check verify navigation shell & home dashboard` |
+| [0006](#spec-0006--quick-add-sheet--activity-ledger) | Quick Add sheet & Activity ledger | [0/11](specs/0006-quick-add-activity-ledger/verify.md) | Not done | `/check verify quick add sheet & activity ledger` |
+| [0007](#spec-0007--monthly-budgets--alerts) | Monthly budgets & alerts | [0/12](specs/0007-monthly-budgets-alerts/verify.md) | Not done | `/check verify monthly budgets & alerts` |
+| [0008](#spec-0008--loans-tracker--payment-logging) | Loans tracker & payment logging | [0/15](specs/0008-loans-tracker-payment-logging/verify.md) | Not done | `/check verify loans tracker & payment logging` |
+| [0009](#spec-0009--centralized-user-action--feedback-logger) | Centralized user action & feedback logger | [0/6](specs/0009-user-action-logger/verify.md) | Not done | `/check verify user action logger` |
+| [0010](#spec-0010--ui-refinement--demo-parity) | UI refinement & demo parity | [7/15](specs/0010-ui-refinement-demo-parity/verify.md) (8 left) | In progress | `/check verify ui refinement & demo parity` |
+| [0011](#spec-0011--family-hub--household-settings) | Family Hub & household settings | [0/29](specs/0011-family-hub-household-settings/verify.md) | Not done | `/check verify family hub & household settings` |
+| [0012](#spec-0012--receipt-ocr--parser-proxy) | Receipt OCR & parser proxy (`GA`) | [5/13](specs/0012-receipt-ocr-parser-proxy/verify.md) (8 left) | In progress | `/check verify receipt ocr & parser proxy` |
+| [0013](#spec-0013--receipt-details-sync--local-bill-reminders) | Receipt details sync & local bill reminders | [spec](specs/0013-receipt-details-sync-bill-reminders.md) | Needs decision | `/architect receipt cloud storage & bill reminders` |
+| [0014](#spec-0014--native-dependency-freeze--ota-updates) | Native dependency freeze & OTA updates | [0/9](specs/0014-ota-updates-native-dependency-lock/verify.md) | Not done (`scope`: `done`) | `/check verify native dependency freeze & OTA updates` |
+| [0001](#spec-0001--stack--architecture) | Stack & architecture | [7/7](specs/0001-stack-architecture/verify.md) | **Done** | `/sync` |
+| [0003](#spec-0003--data-model--local-sync) | Data model & local sync | [9/9](specs/0003-data-model-local-sync/verify.md) | **Done** | `/sync` |
 
 > **Closing out after verification**: Once a feature's `/check verify` (and `/test`, plus `/check review` + `/document` for `GA` features `0004` and `0012`) passes, run **`/sync`** (or **`/scope`** to mark features `done`).
 > **Note on superseded stubs**: Earlier specs (`0001`, `0005`) mention `apps/mobile/`, `QuickAddStubModal`, placeholder `Budgets`/`Loans`/`Activity` screens, `TransactionPreviewSheet`, and disabled `Sign Out` in `FamilyHubModal`. Subsequent specs (`0004`, `0006`, `0007`, `0008`, `0011`, `0012`, `0014`) replaced those with the live screens in root `src/`. The procedures below reflect the **current** app UI.
@@ -31,7 +42,7 @@
 
 ## Spec 0001 — Stack & Architecture
 
-**Status**: `verify.md` has unchecked items (note `apps/mobile/` was moved to root and `@react-native-firebase/storage` was removed in Spec `0014`).
+**Status**: `verify.md` is **7/7 `[x]`** (note `apps/mobile/` was moved to root and `@react-native-firebase/storage` was removed in Spec `0014`).
 **Mark done in**: [0001/verify.md](specs/0001-stack-architecture/verify.md) · [0001/index.md](specs/0001-stack-architecture/index.md) · [scope.md (#1)](scope/scope.md#L31-L37)
 
 ### Skill Commands
@@ -101,12 +112,12 @@
 
 ## Spec 0003 — Data Model & Local Sync
 
-**Status**: `verify.md` mostly `[x]` and `scope.md` ticked; **2 edge-case checks remain `[ ]`** plus end-to-end native Android offline/online sync verification. _(Note: Household callables were replaced by client Firestore transactions in `src/features/auth/household-tx.ts`.)_
+**Status**: `verify.md` is **9/9 `[x]`** and `scope.md` is ticked. _(Note: Household callables were replaced by client Firestore transactions in `src/features/auth/household-tx.ts`.)_
 **Mark done in**: [0003/verify.md](specs/0003-data-model-local-sync/verify.md) · [0003/index.md](specs/0003-data-model-local-sync/index.md) · [scope.md (#3)](scope/scope.md#L44-L56)
 
 ### Skill Commands
 
-- **Remaining**: `/check verify data model & local sync` (to close the 2 remaining `[ ]` items in `verify.md`), then `/sync`
+- **Next**: `/sync` (to reconcile `scope.md` and mark Feature 3 `done`)
 - **Done**: `/architect data model & local sync`, `/develop data model & local sync`, `/check verify data model & local sync`, `/test data model & local sync`
 
 ### EAS Android Build Click-for-Click Procedure

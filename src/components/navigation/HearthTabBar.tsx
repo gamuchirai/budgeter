@@ -3,6 +3,7 @@ import { Pressable, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { AppText, GlassBar, Icon, type IconName } from '@/components/ui';
+import { markInteractionStart } from '@/lib/interaction-perf';
 import { colors, motion, shadows, spacing } from '@/theme/tokens';
 
 export interface BottomTabBarProps {
@@ -200,6 +201,9 @@ export function HearthTabBar({
         Boolean((event as { defaultPrevented?: boolean }).defaultPrevented);
 
       if (!isFocused && !isPrevented) {
+        markInteractionStart(`tab:${route.name}`, {
+          from: state.routes[state.index]?.name ?? null,
+        });
         if (navigateToTab) {
           navigateToTab(route.key);
         } else {

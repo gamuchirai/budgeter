@@ -1,4 +1,5 @@
 import { create } from 'zustand';
+import { markInteractionStart } from '@/lib/interaction-perf';
 import { createLogger } from '@/lib/logger';
 
 const log = createLogger('ui');
@@ -59,37 +60,47 @@ export const useAppStore = create<AppUiState>((set) => ({
       quickAddLoanId: open ? state.quickAddLoanId : null,
       quickAddEditingTransactionId: open ? state.quickAddEditingTransactionId : null,
     })),
-  openQuickAdd: (context = 'default') =>
+  openQuickAdd: (context = 'default') => {
+    markInteractionStart('quick_add_open', {
+      trigger: context === 'loan_banner' ? 'loan_banner' : 'fab',
+    });
     set({
       isQuickAddOpen: true,
       quickAddStubContext: context,
       quickAddMode: context === 'loan_banner' ? 'loan_payment' : 'expense',
       quickAddLoanId: null,
       quickAddEditingTransactionId: null,
-    }),
-  openQuickAddCreate: (mode = 'expense') =>
+    });
+  },
+  openQuickAddCreate: (mode = 'expense') => {
+    markInteractionStart('quick_add_open', { trigger: 'create', mode });
     set({
       isQuickAddOpen: true,
       quickAddStubContext: 'default',
       quickAddMode: mode,
       quickAddLoanId: null,
       quickAddEditingTransactionId: null,
-    }),
-  openQuickAddLoan: (loanId = null) =>
+    });
+  },
+  openQuickAddLoan: (loanId = null) => {
+    markInteractionStart('quick_add_open', { trigger: 'loan', hasLoanId: Boolean(loanId) });
     set({
       isQuickAddOpen: true,
       quickAddStubContext: 'default',
       quickAddMode: 'loan_payment',
       quickAddLoanId: loanId ?? null,
       quickAddEditingTransactionId: null,
-    }),
-  openQuickAddEdit: (transactionId) =>
+    });
+  },
+  openQuickAddEdit: (transactionId) => {
+    markInteractionStart('quick_add_open', { trigger: 'edit' });
     set({
       isQuickAddOpen: true,
       quickAddStubContext: 'default',
       quickAddLoanId: null,
       quickAddEditingTransactionId: transactionId,
-    }),
+    });
+  },
   closeQuickAdd: () =>
     set({
       isQuickAddOpen: false,
@@ -97,10 +108,12 @@ export const useAppStore = create<AppUiState>((set) => ({
       quickAddLoanId: null,
       quickAddEditingTransactionId: null,
     }),
-  openTransactionDetail: (transactionId) =>
+  openTransactionDetail: (transactionId) => {
+    markInteractionStart('transaction_detail_open');
     set({
       activeDetailTransactionId: transactionId,
-    }),
+    });
+  },
   closeTransactionDetail: () =>
     set({
       activeDetailTransactionId: null,

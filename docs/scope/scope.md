@@ -24,7 +24,7 @@ _These are recommendations to keep your build orderly, not requirements. Skip an
 | 13 | UI refinement & demo parity | Slice 4b | in-progress |
 | 10 | Receipt OCR & parser proxy | Slice 5 | in-progress |
 | 11 | Family hub & household settings | Slice 6 | in-progress |
-| 12 | Receipt cloud storage & bill reminders | Slice 7 | planned |
+| 12 | Receipt cloud storage & bill reminders | Slice 7 | in-progress |
 
 ## Foundations
 
@@ -208,10 +208,19 @@ Spec [0011](../specs/0011-family-hub-household-settings/index.md) · code in `sr
 
 ## Slice 7: Receipt cloud storage & reminders
 
-### 12. Receipt cloud storage & bill reminders · needs a decision
+### 12. Receipt cloud storage & bill reminders · in-progress
 Sync compressed receipt thumbnails to private household cloud storage so any family member can view receipts from `Activity`, and schedule local device reminders for upcoming loan due dates and 80% budget alerts.
 **Done when:** a receipt scanned by one family member renders in another member's receipt viewer, and enabled bill due alerts fire locally before the due date.
-- [ ] Design it (spec): `/architect receipt cloud storage & bill reminders`
+- [x] Design it (spec): `/architect receipt cloud storage & bill reminders`
+- [ ] Build it: `/develop receipt cloud storage & bill reminders`
+  - [ ] Tighten receipt `storagePath == null` contract, remove Firebase Storage, and configure `expo-notifications` (AC-1, AC-3, AC-9)
+  - [ ] Add `local_notification_state` and `auth_session_state` migration, synchronous `12` table wipe, and OS notification cancellation (AC-2)
+  - [ ] Build loan and budget notification planner, repository, Expo adapter, and serialized wipe fenced reconciler (AC-4, AC-5, AC-6, AC-7)
+  - [ ] Wire root handler, lifecycle triggers, deep links, and `Home` / `FamilyHub` permission UI (AC-3, AC-6, AC-7, AC-8, AC-9)
+  - [ ] Add unit, Firestore Rules, wipe fence, and RNTL notification tests (`Beta` tier) (AC-1 to AC-9)
+- [ ] Verify it: `/check verify receipt cloud storage & bill reminders`
+- [ ] Test it: `/test receipt cloud storage & bill reminders`
+Spec [0013](../specs/0013-receipt-details-sync-bill-reminders.md)
 
 ## Deferred
 Out of scope for the current build pass, kept so the plan stays honest.

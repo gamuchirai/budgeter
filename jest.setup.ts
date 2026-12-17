@@ -265,6 +265,7 @@ jest.doMock('@gorhom/bottom-sheet', () => {
     BottomSheetFooter: ({ children }: { children?: ReactNode }) =>
       React.createElement(View, null, children),
     BottomSheetBackdrop: () => null,
+    useBottomSheetTimingConfigs: (configs: unknown) => configs,
   };
 });
 

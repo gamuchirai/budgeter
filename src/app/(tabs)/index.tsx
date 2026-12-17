@@ -19,6 +19,7 @@ import { RecentTransactionsCard } from '@/features/home/components/RecentTransac
 import { SafeToSpendCard } from '@/features/home/components/SafeToSpendCard';
 import { SummaryPills } from '@/features/home/components/SummaryPills';
 import { useHomeDashboard } from '@/features/home/use-home-dashboard';
+import { useTrackTabFocusPerf } from '@/lib/interaction-perf';
 import { useAppStore } from '@/store/app-store';
 import { colors, radii, spacing } from '@/theme/tokens';
 
@@ -90,6 +91,7 @@ function HomeLoadingSkeleton() {
 }
 
 export default function HomeDashboardScreen() {
+  useTrackTabFocusPerf('index');
   const router = useRouter();
   const tabBarClearance = useTabBarClearance();
   const { loadState, snapshot, error, refreshing, refresh, retry } = useHomeDashboard();

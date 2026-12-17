@@ -202,7 +202,10 @@ describe('useAuthStore', () => {
     mockEnsureAuthReady.mockResolvedValueOnce(
       ok({ currentUser: { uid: 'uid-1', email: 'a@b.com', displayName: 'Alex' } }),
     );
-    mockGetUserLookup.mockRejectedValueOnce(new Error('Offline'));
+    mockGetUserLookup
+      .mockRejectedValueOnce(new Error('Offline'))
+      .mockRejectedValueOnce(new Error('Offline'))
+      .mockRejectedValueOnce(new Error('Offline'));
 
     await useAuthStore.getState().initialize();
     expect(useAuthStore.getState().status).toBe('bootstrap_error');
@@ -216,6 +219,27 @@ describe('useAuthStore', () => {
     expect(useAuthStore.getState().status).toBe('ready');
     expect(useAuthStore.getState().isBusy).toBe(false);
     expect(mockSyncBootstrap).toHaveBeenCalledWith('h1', 'uid-1');
+  });
+
+  it('retries transient firestore/unavailable lookup errors after Google sign-in', async () => {
+    mockEnsureAuthReady.mockResolvedValueOnce(ok({ currentUser: null }));
+    await useAuthStore.getState().initialize();
+
+    mockSignInWithGoogle.mockResolvedValueOnce(
+      ok({ uid: 'uid-google', email: 'alex@example.com', displayName: 'Alex' }),
+    );
+    mockGetUserLookup
+      .mockRejectedValueOnce(
+        Object.assign(new Error('The service is currently unavailable.'), {
+          code: 'firestore/unavailable',
+        }),
+      )
+      .mockResolvedValueOnce(null);
+
+    const res = await useAuthStore.getState().signInWithGoogle();
+    expect(res.ok).toBe(true);
+    expect(mockGetUserLookup).toHaveBeenCalledTimes(2);
+    expect(useAuthStore.getState().status).toBe('needs_onboarding');
   });
 
   it('resets isBusy to false when retryBootstrap fails back to bootstrap_error', async () => {

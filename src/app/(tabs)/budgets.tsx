@@ -11,6 +11,7 @@ import { BudgetSummaryCard } from '@/features/budgets/components/BudgetSummaryCa
 import { CategoryFormModal } from '@/features/budgets/components/CategoryFormModal';
 import { UnbudgetedSpendingSection } from '@/features/budgets/components/UnbudgetedSpendingSection';
 import { useBudgetsDashboard } from '@/features/budgets/use-budgets-dashboard';
+import { useTrackTabFocusPerf } from '@/lib/interaction-perf';
 import { colors, radii, spacing } from '@/theme/tokens';
 
 /**
@@ -18,6 +19,7 @@ import { colors, radii, spacing } from '@/theme/tokens';
  * threshold alerts, sequential CRUD modals, and previous-month copy.
  */
 export default function BudgetsScreen() {
+  useTrackTabFocusPerf('budgets');
   const tabBarClearance = useTabBarClearance();
   const {
     loadState,
