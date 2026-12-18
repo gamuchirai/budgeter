@@ -1,3 +1,4 @@
+import { useRouter } from 'expo-router';
 import { useCallback, useMemo, useState } from 'react';
 import {
   ActivityIndicator,
@@ -12,38 +13,49 @@ import {
   Avatar,
   Button,
   Card,
-  Chip,
-  ChipGroup,
   Icon,
+  IconBadge,
   IconButton,
   Screen,
+  ScreenHeader,
+  SegmentedControl,
   TextInputField,
+  type SegmentedOption,
 } from '@/components/ui';
 import { useTabBarClearance } from '@/components/navigation/HearthTabBar';
-import { MemberFilterSheet } from '@/features/activity/components/MemberFilterSheet';
-import { useActivityFeed, type ActivityListItem } from '@/features/activity/use-activity-feed';
-import type { ActivityFilterType } from '@/features/transactions/queries';
+import { useActivityFeed } from '@/features/activity/use-activity-feed';
+import { ActivityFilterSheet } from '@/features/transactions/components/ActivityFilterSheet';
+import type { ActivityTransactionItem } from '@/features/transactions/queries';
 import { formatCurrencyCents } from '@/lib/currency';
 import { useTrackTabFocusPerf } from '@/lib/interaction-perf';
 import { useAppStore } from '@/store/app-store';
-import { colors, radii, spacing } from '@/theme/tokens';
+import { colors, spacing } from '@/theme/tokens';
 
-const FILTER_OPTIONS: readonly { readonly value: ActivityFilterType; readonly label: string }[] = [
-  { value: 'all', label: 'All' },
-  { value: 'expense', label: 'Expenses' },
-  { value: 'income', label: 'Income' },
-  { value: 'loan_payment', label: 'Loans' },
-  { value: 'has_receipt', label: 'Has Receipt' },
+type ActivitySegment = 'all' | 'income' | 'expense';
+
+const SEGMENT_OPTIONS: readonly SegmentedOption<ActivitySegment>[] = [
+  { key: 'all', label: 'All' },
+  { key: 'income', label: 'Income' },
+  { key: 'expense', label: 'Expense' },
 ];
+
+interface ActivityDayGroup {
+  readonly id: string;
+  readonly label: string;
+  readonly rows: readonly ActivityTransactionItem[];
+}
 
 export default function ActivityScreen() {
   useTrackTabFocusPerf('activity');
+  const router = useRouter();
   const tabBarClearance = useTabBarClearance();
   const {
     searchInput,
     setSearchInput,
     filter,
     setFilter,
+    hasReceiptOnly = false,
+    setHasReceiptOnly,
     selectedMemberId,
     setSelectedMemberId,
     members,
@@ -62,116 +74,148 @@ export default function ActivityScreen() {
 
   const openQuickAddCreate = useAppStore((s) => s.openQuickAddCreate);
   const openTransactionDetail = useAppStore((s) => s.openTransactionDetail);
-  const [isMemberSheetOpen, setIsMemberSheetOpen] = useState(false);
+  const [isFilterSheetOpen, setIsFilterSheetOpen] = useState(false);
 
-  const selectedMemberLabel = useMemo(() => {
-    if (!selectedMemberId) return 'Everyone';
-    return members.find((m) => m.id === selectedMemberId)?.displayName ?? 'Everyone';
-  }, [selectedMemberId, members]);
+  const hasSecondaryFilters =
+    filter === 'loan_payment' || hasReceiptOnly || selectedMemberId !== null;
 
-  const renderItem = useCallback(
-    ({ item }: { item: ActivityListItem }) => {
+  const dayGroups = useMemo<readonly ActivityDayGroup[]>(() => {
+    const groups: { id: string; label: string; rows: ActivityTransactionItem[] }[] = [];
+    for (const item of listItems) {
       if (item.kind === 'header') {
-        return (
-          <View style={{ paddingTop: spacing.md, paddingBottom: spacing.xs }}>
-            <AppText variant="caption" tone="secondary">
-              {item.label}
-            </AppText>
-          </View>
-        );
+        groups.push({ id: item.id, label: item.label, rows: [] });
+      } else {
+        let current = groups[groups.length - 1];
+        if (!current) {
+          current = { id: 'header-default', label: 'Transactions', rows: [] };
+          groups.push(current);
+        }
+        current.rows.push(item.transaction);
       }
+    }
+    return groups;
+  }, [listItems]);
 
-      const tx = item.transaction;
-      const isIncome = tx.type === 'income';
-      const formattedAmount = `${isIncome ? '+' : '-'}${formatCurrencyCents(tx.amountCents, currencyCode)}`;
-      const subtitle = tx.note
-        ? `${tx.categoryOrLoanLabel} · ${tx.note}`
-        : tx.categoryOrLoanLabel;
+  const renderGroup = useCallback(
+    ({ item: group }: { item: ActivityDayGroup }) => (
+      <View style={{ marginBottom: spacing.md, gap: spacing.xs }}>
+        <AppText variant="caption" tone="secondary" style={{ paddingHorizontal: spacing.xs }}>
+          {group.label}
+        </AppText>
+        <Card padding="none" style={{ overflow: 'hidden' }}>
+          {group.rows.map((tx, index) => {
+            const isIncome = tx.type === 'income';
+            const isLoan = tx.type === 'loan_payment';
+            const formattedAmount = `${isIncome ? '+' : '-'}${formatCurrencyCents(tx.amountCents, currencyCode)}`;
+            const subtitle = tx.note
+              ? `${tx.categoryOrLoanLabel} · ${tx.note}`
+              : tx.categoryOrLoanLabel;
 
-      return (
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel={`${tx.title}, ${formattedAmount}`}
-          onPress={() => openTransactionDetail(tx.id)}
-          style={{
-            minHeight: 56,
-            flexDirection: 'row',
-            alignItems: 'center',
-            gap: spacing.md,
-            paddingHorizontal: spacing.cardCompactX,
-            paddingVertical: spacing.sm,
-            marginBottom: spacing.xs,
-            backgroundColor: colors.bgCard,
-            borderRadius: radii.pillCard,
-            borderWidth: 1,
-            borderColor: colors.borderSubtle,
-          }}
-        >
-          <View
-            style={{
-              width: 40,
-              height: 40,
-              borderRadius: radii.select,
-              backgroundColor: colors.surfaceMuted,
-              alignItems: 'center',
-              justifyContent: 'center',
-            }}
-          >
-            <AppText variant="body">{tx.icon}</AppText>
-          </View>
+            return (
+              <Pressable
+                key={tx.id}
+                accessibilityRole="button"
+                accessibilityLabel={`${tx.title}, ${formattedAmount}`}
+                onPress={() => openTransactionDetail(tx.id)}
+                style={{
+                  minHeight: 60,
+                  flexDirection: 'row',
+                  alignItems: 'center',
+                  gap: spacing.md,
+                  paddingHorizontal: spacing.cardCompactX,
+                  paddingVertical: spacing.md,
+                  borderTopWidth: index === 0 ? 0 : 1,
+                  borderTopColor: colors.borderSubtle,
+                  backgroundColor: colors.bgCard,
+                }}
+              >
+                <IconBadge
+                  colorToken={tx.categoryColorToken ?? undefined}
+                  backgroundColor={
+                    isIncome
+                      ? colors.incomeTint
+                      : isLoan
+                        ? colors.brandTint
+                        : undefined
+                  }
+                >
+                  <AppText variant="body">{tx.icon}</AppText>
+                </IconBadge>
 
-          <View style={{ flex: 1, gap: 2 }}>
-            <View style={{ flexDirection: 'row', alignItems: 'center', gap: spacing.xs }}>
-              <AppText variant="body" weight="semibold" numberOfLines={1} style={{ flexShrink: 1 }}>
-                {tx.title}
-              </AppText>
-              {tx.hasReceipt ? (
-                <Icon name="receipt" size={14} color={colors.brand} />
-              ) : null}
-            </View>
-            <AppText variant="meta" tone="secondary" numberOfLines={1}>
-              {subtitle}
-            </AppText>
-          </View>
+                <View style={{ flex: 1, minWidth: 0, gap: 2 }}>
+                  <View style={{ flexDirection: 'row', alignItems: 'center', gap: spacing.xs }}>
+                    <AppText
+                      variant="body"
+                      weight="semibold"
+                      numberOfLines={1}
+                      style={{ flexShrink: 1 }}
+                    >
+                      {tx.title}
+                    </AppText>
+                    {tx.hasReceipt ? (
+                      <Icon
+                        name="receipt"
+                        size={14}
+                        color={colors.brand}
+                        accessibilityLabel="Receipt attached"
+                      />
+                    ) : null}
+                  </View>
+                  <AppText variant="meta" tone="secondary" numberOfLines={1}>
+                    {subtitle}
+                  </AppText>
+                </View>
 
-          <View style={{ alignItems: 'flex-end', gap: 4 }}>
-            <AppText
-              variant="body"
-              weight="bold"
-              tabular
-              tone={isIncome ? 'income' : 'primary'}
-            >
-              {formattedAmount}
-            </AppText>
-            <Avatar initial={tx.memberInitial} color={tx.memberColor} size="sm" />
-          </View>
-        </Pressable>
-      );
-    },
+                <View style={{ alignItems: 'flex-end', flexShrink: 0, gap: 4 }}>
+                  <AppText
+                    variant="body"
+                    weight="bold"
+                    tabular
+                    tone={isIncome ? 'income' : 'expense'}
+                  >
+                    {formattedAmount}
+                  </AppText>
+                  <Avatar initial={tx.memberInitial} color={tx.memberColor} size="sm" />
+                </View>
+              </Pressable>
+            );
+          })}
+        </Card>
+      </View>
+    ),
     [currencyCode, openTransactionDetail],
   );
 
+  const segmentValue: ActivitySegment =
+    filter === 'income' || filter === 'expense' || filter === 'all'
+      ? filter
+      : ('loan_payment' as ActivitySegment);
+
   const listHeader = useMemo(
     () => (
-      <View style={{ gap: spacing.sm, paddingBottom: spacing.sm }}>
-        <View
-          style={{
-            minHeight: spacing.screenHeaderMinHeight,
-            flexDirection: 'row',
-            alignItems: 'center',
-            justifyContent: 'space-between',
+      <View style={{ gap: spacing.md, paddingBottom: spacing.md }}>
+        <ScreenHeader
+          title="Activity"
+          left={{
+            icon: 'chevronLeft',
+            onPress: () => router.navigate('/'),
+            accessibilityLabel: 'Back to Home',
+            testID: 'activity-back-button',
           }}
-        >
-          <AppText variant="title" weight="extrabold">
-            Activity
-          </AppText>
-          <Chip
-            label={selectedMemberLabel}
-            selected={selectedMemberId !== null}
-            onPress={() => setIsMemberSheetOpen(true)}
-            accessibilityLabel={`Filter by member: ${selectedMemberLabel}`}
-          />
-        </View>
+          right={{
+            icon: 'slidersHorizontal',
+            onPress: () => setIsFilterSheetOpen(true),
+            accessibilityLabel: 'Open activity filters',
+            showDot: hasSecondaryFilters,
+            testID: 'activity-filter-button',
+          }}
+        />
+
+        <SegmentedControl
+          options={SEGMENT_OPTIONS}
+          value={segmentValue}
+          onChange={(next) => setFilter(next)}
+        />
 
         <View style={{ flexDirection: 'row', alignItems: 'center', gap: spacing.xs }}>
           <View style={{ flex: 1, position: 'relative', justifyContent: 'center' }}>
@@ -194,20 +238,9 @@ export default function ActivityScreen() {
             ) : null}
           </View>
         </View>
-
-        <ChipGroup>
-          {FILTER_OPTIONS.map((opt) => (
-            <Chip
-              key={opt.value}
-              label={opt.label}
-              selected={filter === opt.value}
-              onPress={() => setFilter(opt.value)}
-            />
-          ))}
-        </ChipGroup>
       </View>
     ),
-    [searchInput, setSearchInput, filter, setFilter, selectedMemberId, selectedMemberLabel],
+    [router, hasSecondaryFilters, segmentValue, setFilter, searchInput, setSearchInput],
   );
 
   if (loadState === 'error') {
@@ -230,9 +263,9 @@ export default function ActivityScreen() {
   return (
     <Screen edges={['top']} contentContainerStyle={{ flex: 1, paddingBottom: 0 }}>
       <FlatList
-        data={listItems}
-        keyExtractor={(item) => item.id}
-        renderItem={renderItem}
+        data={dayGroups}
+        keyExtractor={(group) => group.id}
+        renderItem={renderGroup}
         ListHeaderComponent={listHeader}
         onEndReached={loadMore}
         onEndReachedThreshold={0.4}
@@ -248,51 +281,53 @@ export default function ActivityScreen() {
         ListFooterComponent={
           loadingMore ? (
             <View style={{ paddingVertical: spacing.md, alignItems: 'center' }}>
-              <ActivityIndicator size="small" color={colors.brand} />
+              <ActivityIndicator color={colors.brand} />
             </View>
-          ) : undefined
+          ) : null
         }
         ListEmptyComponent={
-          loadState === 'loading' ? (
-            <View style={{ paddingVertical: spacing.xl, alignItems: 'center' }}>
-              <ActivityIndicator size="small" color={colors.brand} />
-            </View>
-          ) : hasActiveFilters ? (
+          loadState === 'ready' ? (
             <Card style={{ alignItems: 'center', gap: spacing.md, marginTop: spacing.md }}>
-              <Icon name="search" size={28} color={colors.textSecondary} />
-              <AppText variant="sectionHeading" style={{ textAlign: 'center' }}>
-                No matching transactions
+              <Icon name="activity" size={32} color={colors.textSecondary} />
+              <AppText variant="title" style={{ textAlign: 'center' }}>
+                {hasActiveFilters ? 'No matching transactions' : 'No transactions yet'}
               </AppText>
               <AppText variant="body" tone="secondary" style={{ textAlign: 'center' }}>
-                Try adjusting your search or filter selections.
+                {hasActiveFilters
+                  ? 'Try clearing your search or filters to see everything.'
+                  : 'Tap + below to log your first household expense or income.'}
               </AppText>
-              <Button label="Clear filters" variant="secondary" onPress={clearFilters} />
+              {hasActiveFilters ? (
+                <Button label="Clear filters" variant="secondary" onPress={clearFilters} />
+              ) : (
+                <Button
+                  label="Add transaction"
+                  variant="primary"
+                  onPress={() => openQuickAddCreate('expense')}
+                />
+              )}
             </Card>
-          ) : (
-            <Card style={{ alignItems: 'center', gap: spacing.md, marginTop: spacing.md }}>
-              <Icon name="activity" size={28} color={colors.brand} />
-              <AppText variant="sectionHeading" style={{ textAlign: 'center' }}>
-                No transactions yet
-              </AppText>
-              <AppText variant="body" tone="secondary" style={{ textAlign: 'center' }}>
-                Log your first expense or income to start your shared family ledger.
-              </AppText>
-              <Button
-                label="Add transaction"
-                variant="primary"
-                onPress={() => openQuickAddCreate('expense')}
-              />
-            </Card>
-          )
+          ) : null
         }
       />
 
-      <MemberFilterSheet
-        visible={isMemberSheetOpen}
+      <ActivityFilterSheet
+        visible={isFilterSheetOpen}
         members={members}
         selectedMemberId={selectedMemberId}
+        loansOnly={filter === 'loan_payment'}
+        hasReceiptOnly={hasReceiptOnly}
         onSelectMember={setSelectedMemberId}
-        onDismiss={() => setIsMemberSheetOpen(false)}
+        onToggleLoansOnly={(next) => setFilter(next ? 'loan_payment' : 'all')}
+        onToggleHasReceiptOnly={(next) => setHasReceiptOnly?.(next)}
+        onClearSecondaryFilters={() => {
+          setSelectedMemberId(null);
+          if (filter === 'loan_payment') {
+            setFilter('all');
+          }
+          setHasReceiptOnly?.(false);
+        }}
+        onClose={() => setIsFilterSheetOpen(false)}
       />
     </Screen>
   );

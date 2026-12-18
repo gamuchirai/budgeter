@@ -38,6 +38,7 @@ export function useActivityFeed() {
   const [searchInput, setSearchInput] = useState('');
   const [debouncedSearch, setDebouncedSearch] = useState('');
   const [filter, setFilter] = useState<ActivityFilterType>('all');
+  const [hasReceiptOnly, setHasReceiptOnly] = useState(false);
   const [selectedMemberId, setSelectedMemberId] = useState<string | null>(null);
   const [loadedLimit, setLoadedLimit] = useState(PAGE_SIZE);
   const [refreshRevision, setRefreshRevision] = useState(0);
@@ -89,6 +90,7 @@ export function useActivityFeed() {
       householdId: ctx.household.id,
       searchQuery: debouncedSearch,
       filter,
+      hasReceiptOnly,
       memberId: selectedMemberId,
       limit: loadedLimit,
       offset: 0,
@@ -122,10 +124,15 @@ export function useActivityFeed() {
       items: pageRes.value.items,
       hasMore: pageRes.value.hasMore,
     };
-  }, [dataRevision, refreshRevision, debouncedSearch, filter, selectedMemberId, loadedLimit]);
+  }, [dataRevision, refreshRevision, debouncedSearch, filter, hasReceiptOnly, selectedMemberId, loadedLimit]);
 
   const handleSetFilter = useCallback((nextFilter: ActivityFilterType) => {
     setFilter(nextFilter);
+    setLoadedLimit(PAGE_SIZE);
+  }, []);
+
+  const handleSetHasReceiptOnly = useCallback((next: boolean) => {
+    setHasReceiptOnly(next);
     setLoadedLimit(PAGE_SIZE);
   }, []);
 
@@ -156,12 +163,16 @@ export function useActivityFeed() {
     setSearchInput('');
     setDebouncedSearch('');
     setFilter('all');
+    setHasReceiptOnly(false);
     setSelectedMemberId(null);
     setLoadedLimit(PAGE_SIZE);
   }, []);
 
   const hasActiveFilters =
-    Boolean(debouncedSearch.trim()) || filter !== 'all' || selectedMemberId !== null;
+    Boolean(debouncedSearch.trim()) ||
+    filter !== 'all' ||
+    hasReceiptOnly ||
+    selectedMemberId !== null;
 
   const listItems = useMemo<readonly ActivityListItem[]>(() => {
     const today = toLocalCalendarDate();
@@ -184,6 +195,8 @@ export function useActivityFeed() {
     setSearchInput,
     filter,
     setFilter: handleSetFilter,
+    hasReceiptOnly,
+    setHasReceiptOnly: handleSetHasReceiptOnly,
     selectedMemberId,
     setSelectedMemberId: handleSetSelectedMemberId,
     members: snapshot.members,

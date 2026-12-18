@@ -22,6 +22,7 @@ export interface ActivityTransactionItem {
   readonly memberId: string;
   readonly createdByMemberId: string;
   readonly icon: string;
+  readonly categoryColorToken?: string | null;
   readonly categoryOrLoanLabel: string;
   readonly memberDisplayName: string;
   readonly memberInitial: string;
@@ -37,6 +38,7 @@ export interface ListActivityTransactionsParams {
   readonly householdId: string;
   readonly searchQuery?: string;
   readonly filter?: ActivityFilterType;
+  readonly hasReceiptOnly?: boolean;
   readonly memberId?: string | null;
   readonly limit?: number;
   readonly offset?: number;
@@ -130,6 +132,9 @@ export function listActivityTransactions(
     } else if (filter === 'has_receipt') {
       conditions.push(eq(transactions.hasReceipt, true));
     }
+    if (params.hasReceiptOnly) {
+      conditions.push(eq(transactions.hasReceipt, true));
+    }
 
     const memberId = params.memberId?.trim();
     if (memberId) {
@@ -167,6 +172,7 @@ export function listActivityTransactions(
         createdByMemberId: transactions.createdByMemberId,
         categoryName: categories.name,
         categoryIcon: categories.icon,
+        categoryColorToken: categories.colorToken,
         loanName: loans.name,
         loanIcon: loans.icon,
         memberDisplayName: members.displayName,
@@ -204,6 +210,7 @@ export function listActivityTransactions(
         memberId: row.memberId,
         createdByMemberId: row.createdByMemberId,
         icon: isLoan ? (row.loanIcon ?? '💳') : (row.categoryIcon ?? '🧾'),
+        categoryColorToken: isLoan ? null : (row.categoryColorToken ?? null),
         categoryOrLoanLabel: isLoan ? (row.loanName ?? 'Loan') : (row.categoryName ?? 'Uncategorized'),
         memberDisplayName: row.memberDisplayName ?? 'Former member',
         memberInitial: deriveMemberInitial(row.memberDisplayName),
@@ -250,6 +257,7 @@ export function getTransactionDetail(
         createdByMemberId: transactions.createdByMemberId,
         categoryName: categories.name,
         categoryIcon: categories.icon,
+        categoryColorToken: categories.colorToken,
         loanName: loans.name,
         loanIcon: loans.icon,
         memberDisplayName: members.displayName,
