@@ -2,7 +2,7 @@ import type { ReactNode } from 'react';
 import { View, type StyleProp, type ViewStyle } from 'react-native';
 
 import { cn } from '@/theme/cn';
-import { colors, radii, spacing } from '@/theme/tokens';
+import { colors, radii, shadows, spacing } from '@/theme/tokens';
 
 export type CardPadding = 'default' | 'compact' | 'none';
 
@@ -42,6 +42,7 @@ export function Card({
           borderCurve: 'continuous',
           borderWidth: 1,
           borderColor: colors.borderSubtle,
+          boxShadow: shadows.card,
         },
         PADDING_STYLES[padding],
         style,

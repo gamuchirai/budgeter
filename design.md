@@ -3,7 +3,7 @@ name: hearth-design-system
 source: extracted-from-prototype
 prototype: "Hearth - Family Finance Prototype.html"
 tokens: "Live runtime token values live in src/theme/tokens.json and src/theme/tokens.ts, bridged into tailwind.config.js."
-character: "Warm, trustworthy light mode family finance aesthetic built on cool off white surfaces, crisp hairline borders, royal indigo primary actions, and tabular Manrope display numbers paired with Inter body copy."
+character: "Warm, trustworthy light mode family finance aesthetic built on soft lavender surfaces, crisp hairline borders, periwinkle indigo primary actions, and tabular Manrope display numbers paired with Inter body copy."
 contrast: "textPrimary on bgCanvas > 15:1; textSecondary on bgCanvas 4.8:1; textInverse on brand 7.5:1; incomeText on incomeTint 5.1:1; badgeWarnText on badgeWarnBg 6.4:1"
 ---
 
@@ -15,7 +15,7 @@ You are a senior product designer building Hearth as a calm, fast, trustworthy f
 
 ## Character and direction
 
-Hearth pairs a high contrast royal indigo brand accent (`#3B28CC`) with clean white cards on a cool light canvas (`#F7F8FA`). Hairline `#EAECF0` borders define card structure, while soft colored glows (`boxShadow`) highlight the hero Safe to Spend card, primary CTAs, and the center `+` button. All financial figures align vertically using tabular digits (`tabular-nums`).
+Hearth pairs a high contrast periwinkle indigo brand accent (`#5B6BFF` to `#4338CA`) with elevated white cards on a soft lavender canvas (`#F4F5FB`). Hairline `#ECEEF5` borders and soft card shadows (`shadows.card`) define card structure, while soft colored glows (`boxShadow`) highlight the hero Safe to Spend card, primary CTAs, and the center `+` button. All financial figures align vertically using tabular digits (`tabular-nums`).
 
 Dark mode is locked off in `app.config.ts` (`userInterfaceStyle: "light"`) for v1.
 
@@ -31,14 +31,14 @@ Live token literals live in `src/theme/tokens.json` and are reexported with `as 
 
 | Token | Value | Role |
 |---|---|---|
-| `bgCanvas` | `#F7F8FA` | App background canvas and splash background |
+| `bgCanvas` | `#F4F5FB` | App background canvas and splash background |
 | `bgCard` | `#FFFFFF` | Card, input, segmented active pill, and toggle thumb surface |
-| `borderSubtle` | `#EAECF0` | 1px card, input, divider, and glass bar top border |
+| `borderSubtle` | `#ECEEF5` | 1px card, input, divider, and glass bar top border |
 | `textPrimary` | `#111827` | Headings, body titles, toast fill |
 | `textSecondary` | `#6B7280` | Metadata, captions, placeholders, inactive nav icons |
 | `textInverse` | `#FFFFFF` | Text and icons on brand, avatar, toast, and dark overlay surfaces |
-| `brand` | `#3B28CC` | Primary CTA, active nav/segment/chip, hero gradient start, adaptive icon |
-| `brandGradientEnd` | `#5B46E8` | Hero gradient end stop |
+| `brand` | `#5B6BFF` | Primary CTA, active nav/segment/chip, hero gradient start, adaptive icon |
+| `brandGradientEnd` | `#4338CA` | Hero gradient end stop |
 | `brandTint` | `#EEF0FF` | Reminder banner, selected member/loan card, scan trigger fill |
 | `brandTintBorder` | `#D9DCFF` | Banner border |
 | `brandDashedBorder` | `#8E80F0` | Dashed scan receipt trigger border |
@@ -133,7 +133,8 @@ Shadows use React Native `style={{ boxShadow }}` strings directly (never NativeW
 
 | Token | Value | Usage |
 |---|---|---|
-| `hero` | `0 10px 24px #3B28CC33` | Hero gradient card glow |
+| `card` | `0 4px 16px #1E293B0D` | Standard elevated white card shadow |
+| `hero` | `0 12px 28px #4338CA33` | Hero gradient card glow |
 | `fab` | `0 8px 20px #3B28CC66` | Elevated `+` FAB glow |
 | `primaryCta` | `0 6px 16px #3B28CC44` | Primary full width CTA glow |
 | `sheet` | `0 -10px 40px #00000033` | Bottom sheet top elevation |

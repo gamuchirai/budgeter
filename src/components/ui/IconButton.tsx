@@ -12,6 +12,7 @@ export interface IconButtonProps {
   readonly onPress?: () => void;
   readonly disabled?: boolean;
   readonly accessibilityLabel: string;
+  readonly testID?: string;
   readonly style?: StyleProp<ViewStyle>;
 }
 
@@ -73,6 +74,7 @@ export function IconButton({
   onPress,
   disabled = false,
   accessibilityLabel,
+  testID,
   style,
 }: IconButtonProps) {
   const [pressed, setPressed] = useState(false);
@@ -81,6 +83,7 @@ export function IconButton({
 
   return (
     <Pressable
+      testID={testID}
       accessibilityRole="button"
       accessibilityLabel={accessibilityLabel}
       accessibilityState={{ disabled }}

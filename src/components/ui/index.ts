@@ -20,6 +20,7 @@ export {
 export { GlassBar, type GlassBarProps } from './GlassBar';
 export { HeroGradientCard, type HeroGradientCardProps } from './HeroGradientCard';
 export { Icon, type IconName, type IconProps } from './Icon';
+export { IconBadge, type IconBadgeProps } from './IconBadge';
 export { IconButton, type IconButtonProps, type IconButtonVariant } from './IconButton';
 export {
   PeriodPickerSheet,
@@ -32,6 +33,11 @@ export {
   type ProgressBarVariant,
 } from './ProgressBar';
 export { Screen, type ScreenProps } from './Screen';
+export {
+  ScreenHeader,
+  type ScreenHeaderAction,
+  type ScreenHeaderProps,
+} from './ScreenHeader';
 export {
   SegmentedControl,
   type SegmentedControlProps,

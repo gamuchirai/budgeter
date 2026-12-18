@@ -1,6 +1,7 @@
 import { Platform } from 'react-native';
 import {
   AlertCircle,
+  Bell,
   Calendar,
   Camera,
   Check,
@@ -13,14 +14,18 @@ import {
   Landmark,
   Mail,
   MailCheck,
+  Menu,
+  MoreVertical,
   Pencil,
   PieChart,
   Plus,
   ReceiptText,
   ScrollText,
   Search,
+  SlidersHorizontal,
   Trash2,
   Users,
+  Wallet,
   WifiOff,
   X,
   Image as LucideImage,
@@ -53,7 +58,12 @@ export type IconName =
   | 'backspace'
   | 'pencil'
   | 'search'
-  | 'trash';
+  | 'trash'
+  | 'menu'
+  | 'bell'
+  | 'slidersHorizontal'
+  | 'moreVertical'
+  | 'wallet';
 
 export interface IconProps {
   readonly name: IconName;
@@ -88,6 +98,11 @@ const ICON_MAP: Record<IconName, LucideIcon> = {
   pencil: Pencil,
   search: Search,
   trash: Trash2,
+  menu: Menu,
+  bell: Bell,
+  slidersHorizontal: SlidersHorizontal,
+  moreVertical: MoreVertical,
+  wallet: Wallet,
 };
 
 /** Mapped Lucide vector icon with Hearth default 2px stroke and 22px size. */
