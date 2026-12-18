@@ -8,7 +8,6 @@ import { EnvelopeSummaryCard } from '@/features/envelopes/components/EnvelopeSum
 import { EnvelopeTransferSheet } from '@/features/envelopes/components/EnvelopeTransferSheet';
 import { SalarySplitSheet } from '@/features/envelopes/components/SalarySplitSheet';
 import { SplitRulesSheet } from '@/features/envelopes/components/SplitRulesSheet';
-import { SafeToSpendCard } from '@/features/home/components/SafeToSpendCard';
 import * as envelopeQueries from '@/features/envelopes/queries';
 import * as envelopeRepo from '@/features/envelopes/repository';
 import { ok } from '@/lib/result';
@@ -29,29 +28,6 @@ jest.mock('@/features/sync/store', () => ({
 describe('Envelope UI components', () => {
   beforeEach(() => {
     jest.restoreAllMocks();
-  });
-
-  it('renders SafeToSpendCard in envelope mode with Left in Envelopes and Ready to Assign (AC-7)', async () => {
-    await render(
-      <SafeToSpendCard
-        currencyCode="USD"
-        heroBasis="income"
-        budgetTargetCents={100_000}
-        totalOutflowCents={20_000}
-        safeToSpendCents={80_000}
-        isOver={false}
-        progressRatio={0.2}
-        envelopeSummary={{
-          leftInEnvelopesCents: 65_000,
-          readyToAssignCents: 15_000,
-          isEnvelopeModeActive: true,
-        }}
-      />,
-    );
-
-    expect(screen.getByText('Left in Envelopes')).toBeOnTheScreen();
-    expect(screen.getByText('$650.00')).toBeOnTheScreen();
-    expect(screen.getByText('Ready to Assign: $150.00')).toBeOnTheScreen();
   });
 
   it('renders Needs Cover badge and Cover button on BudgetCategoryCard when negative (AC-4)', async () => {

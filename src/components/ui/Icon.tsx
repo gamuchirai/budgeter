@@ -1,6 +1,8 @@
 import { Platform } from 'react-native';
 import {
   AlertCircle,
+  ArrowDown,
+  ArrowUp,
   Bell,
   Calendar,
   Camera,
@@ -10,6 +12,8 @@ import {
   ChevronRight,
   DatabaseZap,
   Delete,
+  Eye,
+  EyeOff,
   Home,
   Landmark,
   Mail,
@@ -63,7 +67,11 @@ export type IconName =
   | 'bell'
   | 'slidersHorizontal'
   | 'moreVertical'
-  | 'wallet';
+  | 'wallet'
+  | 'eye'
+  | 'eyeOff'
+  | 'arrowUp'
+  | 'arrowDown';
 
 export interface IconProps {
   readonly name: IconName;
@@ -103,6 +111,10 @@ const ICON_MAP: Record<IconName, LucideIcon> = {
   slidersHorizontal: SlidersHorizontal,
   moreVertical: MoreVertical,
   wallet: Wallet,
+  eye: Eye,
+  eyeOff: EyeOff,
+  arrowUp: ArrowUp,
+  arrowDown: ArrowDown,
 };
 
 /** Mapped Lucide vector icon with Hearth default 2px stroke and 22px size. */

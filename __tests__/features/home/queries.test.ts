@@ -27,7 +27,7 @@ describe('getHomeDashboardSnapshot & dismissLoanReminder', () => {
     const testDb = createTestSqliteDb();
     try {
       const result = getHomeDashboardSnapshot(
-        { currentDate: { year: 2026, month: 2, day: 15 }, selectedOffset: 0 },
+        { currentDate: { year: 2026, month: 2, day: 15 } },
         testDb.db,
       );
       expect(result).toEqual({ ok: true, value: null });
@@ -56,7 +56,7 @@ describe('getHomeDashboardSnapshot & dismissLoanReminder', () => {
         .run();
 
       const result = getHomeDashboardSnapshot(
-        { currentDate: { year: 2026, month: 2, day: 15 }, selectedOffset: 0 },
+        { currentDate: { year: 2026, month: 2, day: 15 } },
         testDb.db,
       );
       expect(result.ok).toBe(false);
@@ -223,21 +223,22 @@ describe('getHomeDashboardSnapshot & dismissLoanReminder', () => {
         .run();
 
       const homeResult = getHomeDashboardSnapshot(
-        { currentDate: { year: 2026, month: 2, day: 10 }, selectedOffset: 0 },
+        { currentDate: { year: 2026, month: 2, day: 10 } },
         testDb.db,
       );
       expect(homeResult.ok).toBe(true);
       if (homeResult.ok && homeResult.value) {
-        // Home shows $240 total outflow and envelope-first hero summary
-        expect(homeResult.value.totalBudgetedCents).toBe(0);
-        expect(homeResult.value.totalOutflowCents).toBe(24000);
-        expect(homeResult.value.safeToSpendCents).toBe(-10000);
-        expect(homeResult.value.heroBasis).toBe('none');
-        expect(homeResult.value.isOver).toBe(true);
-        expect(homeResult.value.envelopeSummary).toEqual({
-          readyToAssignCents: -14000,
-          leftInEnvelopesCents: -10000,
-          isEnvelopeModeActive: true,
+        // Home shows $240 total outflow across all_time, this_year, and this_month
+        expect(homeResult.value.currentPeriodMonthKey).toBe('2026-02');
+        expect(homeResult.value.totalsByTimeframe.all_time).toEqual({
+          netBalanceCents: -24000,
+          incomeCents: 0,
+          outflowCents: 24000,
+        });
+        expect(homeResult.value.totalsByTimeframe.this_month).toEqual({
+          netBalanceCents: -24000,
+          incomeCents: 0,
+          outflowCents: 24000,
         });
 
         const coffee = homeResult.value.recentTransactions.find((t) => t.id === 't2');
@@ -342,7 +343,7 @@ describe('getHomeDashboardSnapshot & dismissLoanReminder', () => {
         .run();
 
       const snap1 = getHomeDashboardSnapshot(
-        { currentDate: { year: 2026, month: 2, day: 25 }, selectedOffset: 0 },
+        { currentDate: { year: 2026, month: 2, day: 25 } },
         testDb.db,
       );
       expect(snap1.ok).toBe(true);
@@ -360,12 +361,153 @@ describe('getHomeDashboardSnapshot & dismissLoanReminder', () => {
       expect(useAppStore.getState().dataRevision).toBe(1);
 
       const snap2 = getHomeDashboardSnapshot(
-        { currentDate: { year: 2026, month: 2, day: 25 }, selectedOffset: 0 },
+        { currentDate: { year: 2026, month: 2, day: 25 } },
         testDb.db,
       );
       expect(snap2.ok).toBe(true);
       if (snap2.ok && snap2.value) {
         expect(snap2.value.loanReminder).toBeNull();
+      }
+    } finally {
+      testDb.close();
+    }
+  });
+
+  it('computes all_time, this_year, and this_month totals and all-history recentTransactions (AC-4, AC-7)', () => {
+    const testDb = createTestSqliteDb();
+    try {
+      const now = Date.now();
+      testDb.db
+        .insert(households)
+        .values({
+          id: H1_ID,
+          name: 'Timeframe House',
+          baseCurrency: 'USD',
+          budgetResetDay: 1,
+          inviteCode: 'TIME01',
+          inviteCodeUpdatedAtMs: now,
+          createdAtMs: now,
+          updatedAtMs: now,
+          deletedAtMs: null,
+        })
+        .run();
+
+      testDb.db
+        .insert(members)
+        .values({
+          id: M1_ID,
+          householdId: H1_ID,
+          userId: 'u1',
+          displayName: 'Alex',
+          avatarColor: '#5B6BFF',
+          role: 'admin',
+          createdAtMs: now,
+          updatedAtMs: now,
+          deletedAtMs: null,
+        })
+        .run();
+
+      testDb.db
+        .insert(transactions)
+        .values([
+          {
+            id: 'tx-2025-inc',
+            householdId: H1_ID,
+            memberId: M1_ID,
+            createdByMemberId: M1_ID,
+            categoryId: null,
+            loanId: null,
+            type: 'income',
+            amountCents: 100000,
+            title: '2025 Bonus',
+            note: null,
+            occurredAtMs: new Date(2025, 11, 20, 12, 0, 0).getTime(),
+            hasReceipt: false,
+            createdAtMs: now,
+            updatedAtMs: now,
+            deletedAtMs: null,
+          },
+          {
+            id: 'tx-jan-exp',
+            householdId: H1_ID,
+            memberId: M1_ID,
+            createdByMemberId: M1_ID,
+            categoryId: null,
+            loanId: null,
+            type: 'expense',
+            amountCents: 20000,
+            title: 'Jan Groceries',
+            note: null,
+            occurredAtMs: new Date(2026, 0, 15, 12, 0, 0).getTime(),
+            hasReceipt: false,
+            createdAtMs: now + 100,
+            updatedAtMs: now + 100,
+            deletedAtMs: null,
+          },
+          {
+            id: 'tx-feb-inc',
+            householdId: H1_ID,
+            memberId: M1_ID,
+            createdByMemberId: M1_ID,
+            categoryId: null,
+            loanId: null,
+            type: 'income',
+            amountCents: 50000,
+            title: 'Feb Salary',
+            note: null,
+            occurredAtMs: new Date(2026, 1, 1, 0, 0, 0, 0).getTime(),
+            hasReceipt: false,
+            createdAtMs: now + 200,
+            updatedAtMs: now + 200,
+            deletedAtMs: null,
+          },
+          {
+            id: 'tx-feb-exp',
+            householdId: H1_ID,
+            memberId: M1_ID,
+            createdByMemberId: M1_ID,
+            categoryId: null,
+            loanId: null,
+            type: 'expense',
+            amountCents: 15000,
+            title: 'Feb Rent',
+            note: null,
+            occurredAtMs: new Date(2026, 1, 10, 12, 0, 0).getTime(),
+            hasReceipt: false,
+            createdAtMs: now + 300,
+            updatedAtMs: now + 300,
+            deletedAtMs: null,
+          },
+        ])
+        .run();
+
+      const result = getHomeDashboardSnapshot(
+        { currentDate: { year: 2026, month: 2, day: 15 } },
+        testDb.db,
+      );
+      expect(result.ok).toBe(true);
+      if (result.ok && result.value) {
+        expect(result.value.totalsByTimeframe.all_time).toEqual({
+          netBalanceCents: 115000,
+          incomeCents: 150000,
+          outflowCents: 35000,
+        });
+        expect(result.value.totalsByTimeframe.this_year).toEqual({
+          netBalanceCents: 15000,
+          incomeCents: 50000,
+          outflowCents: 35000,
+        });
+        expect(result.value.totalsByTimeframe.this_month).toEqual({
+          netBalanceCents: 35000,
+          incomeCents: 50000,
+          outflowCents: 15000,
+        });
+        expect(result.value.recentTransactions.map((t) => t.id)).toEqual([
+          'tx-feb-exp',
+          'tx-feb-inc',
+          'tx-jan-exp',
+          'tx-2025-inc',
+        ]);
       }
     } finally {
       testDb.close();

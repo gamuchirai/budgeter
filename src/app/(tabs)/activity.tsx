@@ -283,7 +283,7 @@ export default function ActivityScreen() {
             <View style={{ paddingVertical: spacing.md, alignItems: 'center' }}>
               <ActivityIndicator color={colors.brand} />
             </View>
-          ) : null
+          ) : undefined
         }
         ListEmptyComponent={
           loadState === 'ready' ? (
@@ -307,7 +307,7 @@ export default function ActivityScreen() {
                 />
               )}
             </Card>
-          ) : null
+          ) : undefined
         }
       />
 

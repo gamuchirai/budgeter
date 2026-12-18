@@ -100,45 +100,19 @@ export function ActivityFilterSheet({
                 Type & Receipt
               </AppText>
 
-              <View
-                style={{
-                  minHeight: spacing.minTouch,
-                  flexDirection: 'row',
-                  alignItems: 'center',
-                  justifyContent: 'space-between',
-                  paddingVertical: spacing.xs,
-                  gap: spacing.md,
-                }}
-              >
-                <AppText variant="body" weight="semibold">
-                  Loans only
-                </AppText>
-                <ToggleSwitch
-                  value={loansOnly}
-                  onValueChange={onToggleLoansOnly}
-                  accessibilityLabel="Filter by loan payments only"
-                />
-              </View>
+              <ToggleSwitch
+                label="Loans only"
+                value={loansOnly}
+                onValueChange={onToggleLoansOnly}
+                accessibilityLabel="Filter by loan payments only"
+              />
 
-              <View
-                style={{
-                  minHeight: spacing.minTouch,
-                  flexDirection: 'row',
-                  alignItems: 'center',
-                  justifyContent: 'space-between',
-                  paddingVertical: spacing.xs,
-                  gap: spacing.md,
-                }}
-              >
-                <AppText variant="body" weight="semibold">
-                  Has receipt
-                </AppText>
-                <ToggleSwitch
-                  value={hasReceiptOnly}
-                  onValueChange={onToggleHasReceiptOnly}
-                  accessibilityLabel="Filter by transactions with receipt"
-                />
-              </View>
+              <ToggleSwitch
+                label="Has receipt"
+                value={hasReceiptOnly}
+                onValueChange={onToggleHasReceiptOnly}
+                accessibilityLabel="Filter by transactions with receipt"
+              />
             </View>
 
             <View style={{ gap: spacing.xs }}>

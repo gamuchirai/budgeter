@@ -55,10 +55,10 @@ export function RecentTransactionsCard({
       {transactions.length === 0 ? (
         <Card style={{ alignItems: 'center', gap: spacing.xs, paddingVertical: spacing.xl }}>
           <AppText variant="body" weight="semibold">
-            No transactions this period
+            No transactions yet
           </AppText>
           <AppText variant="meta" tone="secondary" style={{ textAlign: 'center' }}>
-            Tap + below to log your first expense or income
+            Tap Expense or + below to log your first transaction
           </AppText>
         </Card>
       ) : (

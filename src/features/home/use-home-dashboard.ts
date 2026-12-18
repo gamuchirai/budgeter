@@ -34,12 +34,11 @@ function getCurrentFirebaseUid(): string | null {
 
 /**
  * Loads the Home dashboard snapshot from SQLite after Spec 0004 auth/DB
- * initialization completes, refreshing on `dataRevision`, `selectedPeriodOffset`,
+ * initialization completes, refreshing on `dataRevision`,
  * screen focus, and manual pull-to-refresh.
  */
 export function useHomeDashboard(): UseHomeDashboardResult {
   const authStatus = useAuthStore((s) => s.status);
-  const selectedOffset = useAppStore((s) => s.selectedPeriodOffset);
   const dataRevision = useAppStore((s) => s.dataRevision);
 
   const [refreshRevision, setRefreshRevision] = useState(0);
@@ -63,22 +62,20 @@ export function useHomeDashboard(): UseHomeDashboardResult {
     const currentDate = toLocalCalendarDate(new Date());
     const result = getHomeDashboardSnapshot({
       currentDate,
-      selectedOffset,
       currentUserId: getCurrentFirebaseUid(),
     });
     log.debug('Home snapshot recomputed', {
       dataRevision,
       refreshRevision,
-      selectedOffset,
       ok: result.ok,
       householdId: result.ok ? result.value?.household.id ?? null : null,
       recentCount: result.ok ? result.value?.recentTransactions.length ?? 0 : 0,
       topTxId: result.ok ? result.value?.recentTransactions[0]?.id ?? null : null,
-      periodStartMs: result.ok ? result.value?.selectedPeriod.startMs ?? null : null,
-      periodEndMs: result.ok ? result.value?.selectedPeriod.endMs ?? null : null,
+      currentPeriodMonthKey: result.ok ? result.value?.currentPeriodMonthKey ?? null : null,
+      allTimeNetCents: result.ok ? result.value?.totalsByTimeframe.all_time.netBalanceCents ?? null : null,
     });
     return result;
-  }, [authStatus, dataRevision, refreshRevision, selectedOffset]);
+  }, [authStatus, dataRevision, refreshRevision]);
 
   const loadState: HomeLoadState =
     authStatus !== 'ready' || queryResult === null

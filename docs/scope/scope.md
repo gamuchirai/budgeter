@@ -28,6 +28,8 @@ _These are recommendations to keep your build orderly, not requirements. Skip an
 | 15 | Envelope budgeting & salary splitting | Slice 8 | in-progress |
 | 16 | Envelopes first UI & logic | Slice 8 | in-progress |
 | 17 | UI aesthetic refresh & top bars | Slice 9 | in-progress |
+| 18 | Home balance card & quick actions | Slice 9 | in-progress |
+| 19 | More quick actions & Analytics | Slice 9 | in-progress |
 
 ## Foundations
 
@@ -269,6 +271,32 @@ Update `design.md` tokens, base UI primitives, and tab layouts (Home, Activity, 
 - [ ] Verify it: `/check verify ui aesthetic refresh & top bars`
 - [ ] Test it: `/test ui aesthetic refresh & top bars`
 Spec [0017](../specs/0017-ui-aesthetic-refresh-top-bars.md) · code in `design.md`, `src/theme/`, `src/components/`, `src/features/`, `src/app/(tabs)/`
+
+### 18. Home balance card & quick actions · in-progress
+Update Home's layout below the greeting to show an all time net balance hero card (with `All Time`, `This Year`, and `This Month` switcher, privacy eye toggle, and concise income and expenses inside the card), followed by a four button quick action row (`Expense`, `Income`, `Scan Receipt`, `Envelopes`), any eligible loan reminder, and all history `Recent` transactions, removing `PeriodPickerSheet` and `SummaryPills` from Home.
+**Done when:** Home renders `NetBalanceCard`, `HomeQuickActions`, `LoanReminderBanner`, and all history `Recent` transactions with `PeriodPickerSheet` and `SummaryPills` removed from Home and all Jest, RNTL, lint, and typecheck checks passing.
+- [x] Design it (spec): `/architect home balance card & quick actions`
+- [x] Build it: `/develop home balance card & quick actions`
+  - [x] Compute `totalsByTimeframe` in `getHomeDashboardSnapshot()` and return all history recent transactions (AC-2, AC-4, AC-6, AC-7)
+  - [x] Add `quickAddInitialAction` and `openQuickAddScan()` in `useAppStore` and wire `QuickAddSheet` scanner launch (AC-5)
+  - [x] Add icons, build `NetBalanceCard` and `HomeQuickActions`, update `HomeLoadingSkeleton`, and update Home screen (AC-1, AC-2, AC-3, AC-5, AC-6, AC-7)
+  - [x] Update Home, Budgets, and Envelopes Jest / RNTL test suites (AC-1 to AC-7)
+- [ ] Verify it: `/check verify home balance card & quick actions`
+- [ ] Test it: `/test home balance card & quick actions`
+Spec [0018](../specs/0018-home-balance-card-quick-actions/index.md) · code in `src/features/home/`, `src/app/(tabs)/index.tsx`, `src/store/app-store.ts`, `src/features/transactions/`, `src/components/ui/Icon.tsx`
+
+### 19. More quick actions & Analytics · in-progress
+Update Home's four quick action tiles to `Expense`, `Income`, `Scan Receipt`, and `More` (opening `MoreQuickActionsSheet` with all household shortcuts), and add a dedicated `Analytics` screen with `Spending`, `Income`, `Envelopes`, and `Loans` tabs, a `react-native-svg` donut ring chart, an insight banner, and a six month trend bar chart.
+**Done when:** Home shows `More` as the fourth quick action tile opening all shortcuts, `/analytics` renders all four tabs with real SQLite figures and charts, and all Jest, RNTL, lint, and typecheck checks pass.
+- [x] Design it (spec): `/architect more quick actions & analytics`
+- [ ] Build it: `/develop more quick actions & analytics`
+  - [ ] Update `HomeQuickActions` to `Expense`, `Income`, `Scan Receipt`, and `More`, and build `MoreQuickActionsSheet` (AC-1)
+  - [ ] Build `getAnalyticsSnapshot()` and `useAnalyticsDashboard()` with Spending/Income breakdowns, insight math, 6 month trend, Envelopes, and Loans (AC-4, AC-6, AC-7)
+  - [ ] Build `AnalyticsDonutChart`, `AnalyticsTrendChart`, `AnalyticsInsightBanner`, and `src/app/analytics.tsx` with `ScreenHeader` and `PeriodPickerSheet` (AC-2, AC-3, AC-4, AC-5, AC-6)
+  - [ ] Add Analytics unit and RNTL tests and update Home quick actions tests (AC-1 to AC-7)
+- [ ] Verify it: `/check verify more quick actions & analytics`
+- [ ] Test it: `/test more quick actions & analytics`
+Spec [0019](../specs/0019-more-quick-actions-analytics.md)
 
 ## Deferred
 Out of scope for the current build pass, kept so the plan stays honest.

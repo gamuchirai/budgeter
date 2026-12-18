@@ -6,6 +6,7 @@ const log = createLogger('ui');
 
 export type QuickAddStubContext = 'default' | 'loan_banner';
 export type QuickAddMode = 'expense' | 'income' | 'loan_payment';
+export type QuickAddInitialAction = 'scan' | null;
 
 export interface SalarySplitPrompt {
   readonly amountCents: number;
@@ -28,6 +29,7 @@ interface AppUiState {
   quickAddMode: QuickAddMode;
   quickAddLoanId: string | null;
   quickAddEditingTransactionId: string | null;
+  quickAddInitialAction: QuickAddInitialAction;
   salarySplitPrompt: SalarySplitPrompt | null;
   activeDetailTransactionId: string | null;
   toastMessage: string | null;
@@ -37,6 +39,7 @@ interface AppUiState {
   setQuickAddOpen: (open: boolean) => void;
   openQuickAdd: (context?: QuickAddStubContext) => void;
   openQuickAddCreate: (mode?: QuickAddMode) => void;
+  openQuickAddScan: () => void;
   openQuickAddLoan: (loanId?: string | null) => void;
   openQuickAddEdit: (transactionId: string) => void;
   closeQuickAdd: () => void;
@@ -57,6 +60,7 @@ export const useAppStore = create<AppUiState>((set) => ({
   quickAddMode: 'expense',
   quickAddLoanId: null,
   quickAddEditingTransactionId: null,
+  quickAddInitialAction: null,
   salarySplitPrompt: null,
   activeDetailTransactionId: null,
   toastMessage: null,
@@ -69,6 +73,7 @@ export const useAppStore = create<AppUiState>((set) => ({
       quickAddStubContext: open ? state.quickAddStubContext : 'default',
       quickAddLoanId: open ? state.quickAddLoanId : null,
       quickAddEditingTransactionId: open ? state.quickAddEditingTransactionId : null,
+      quickAddInitialAction: open ? state.quickAddInitialAction : null,
     })),
   openQuickAdd: (context = 'default') => {
     markInteractionStart('quick_add_open', {
@@ -80,6 +85,7 @@ export const useAppStore = create<AppUiState>((set) => ({
       quickAddMode: context === 'loan_banner' ? 'loan_payment' : 'expense',
       quickAddLoanId: null,
       quickAddEditingTransactionId: null,
+      quickAddInitialAction: null,
     });
   },
   openQuickAddCreate: (mode = 'expense') => {
@@ -90,6 +96,18 @@ export const useAppStore = create<AppUiState>((set) => ({
       quickAddMode: mode,
       quickAddLoanId: null,
       quickAddEditingTransactionId: null,
+      quickAddInitialAction: null,
+    });
+  },
+  openQuickAddScan: () => {
+    markInteractionStart('quick_add_open', { trigger: 'scan' });
+    set({
+      isQuickAddOpen: true,
+      quickAddStubContext: 'default',
+      quickAddMode: 'expense',
+      quickAddLoanId: null,
+      quickAddEditingTransactionId: null,
+      quickAddInitialAction: 'scan',
     });
   },
   openQuickAddLoan: (loanId = null) => {
@@ -100,6 +118,7 @@ export const useAppStore = create<AppUiState>((set) => ({
       quickAddMode: 'loan_payment',
       quickAddLoanId: loanId ?? null,
       quickAddEditingTransactionId: null,
+      quickAddInitialAction: null,
     });
   },
   openQuickAddEdit: (transactionId) => {
@@ -109,6 +128,7 @@ export const useAppStore = create<AppUiState>((set) => ({
       quickAddStubContext: 'default',
       quickAddLoanId: null,
       quickAddEditingTransactionId: transactionId,
+      quickAddInitialAction: null,
     });
   },
   closeQuickAdd: () =>
@@ -117,6 +137,7 @@ export const useAppStore = create<AppUiState>((set) => ({
       quickAddStubContext: 'default',
       quickAddLoanId: null,
       quickAddEditingTransactionId: null,
+      quickAddInitialAction: null,
     }),
   openSalarySplit: (prompt) =>
     set({
@@ -157,6 +178,7 @@ export const useAppStore = create<AppUiState>((set) => ({
       quickAddMode: 'expense',
       quickAddLoanId: null,
       quickAddEditingTransactionId: null,
+      quickAddInitialAction: null,
       salarySplitPrompt: null,
       activeDetailTransactionId: null,
       toastMessage: null,

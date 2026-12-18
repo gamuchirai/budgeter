@@ -292,10 +292,10 @@ describe('Monthly budgets & alerts', () => {
     expect(snap.value.unbudgetedItems[0].spentCents).toBe(5000);
 
     // Home total outflow includes budgeted + unbudgeted + loan payment = 33900 + 5000 + 6000 = 44900
-    const homeSnap = getHomeDashboardSnapshot({ currentDate, selectedOffset: 0 }, testDb.db);
+    const homeSnap = getHomeDashboardSnapshot({ currentDate }, testDb.db);
     expect(homeSnap.ok).toBe(true);
     if (homeSnap.ok && homeSnap.value) {
-      expect(homeSnap.value.totalOutflowCents).toBe(44900);
+      expect(homeSnap.value.totalsByTimeframe.this_month.outflowCents).toBe(44900);
     }
 
     // Category period transactions with active member

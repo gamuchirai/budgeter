@@ -91,7 +91,7 @@ describe('HomeDashboardScreen', () => {
     expect(retry).toHaveBeenCalledTimes(1);
   });
 
-  it('renders populated Home dashboard, opens period picker, dismisses loan banner, and previews transaction', async () => {
+  it('renders populated Home dashboard, switches timeframes, triggers quick actions, dismisses loan banner, and previews transaction', async () => {
     mockUseHomeDashboard.mockReturnValue({
       loadState: 'ready',
       error: null,
@@ -109,23 +109,23 @@ describe('HomeDashboardScreen', () => {
         members: [
           { id: 'm1', displayName: 'Alex', avatarColor: '#3B28CC' },
         ],
-        periods: [
-          basePeriod,
-          { ...basePeriod, offset: -1, monthKey: '2026-01', label: 'January 2026' },
-        ],
-        selectedPeriod: basePeriod,
-        totalBudgetedCents: 0,
-        periodIncomeCents: 680000,
-        totalOutflowCents: 345000,
-        heroBasis: 'income',
-        budgetTargetCents: 680000,
-        safeToSpendCents: 155000,
-        isOver: false,
-        progressRatio: 0.69,
-        envelopeSummary: {
-          leftInEnvelopesCents: 155000,
-          readyToAssignCents: 180000,
-          isEnvelopeModeActive: true,
+        currentPeriodMonthKey: '2026-02',
+        totalsByTimeframe: {
+          all_time: {
+            netBalanceCents: 335000,
+            incomeCents: 680000,
+            outflowCents: 345000,
+          },
+          this_year: {
+            netBalanceCents: 120000,
+            incomeCents: 220000,
+            outflowCents: 100000,
+          },
+          this_month: {
+            netBalanceCents: 45000,
+            incomeCents: 90000,
+            outflowCents: 45000,
+          },
         },
         loanReminder: {
           loanId: 'l1',
@@ -167,10 +167,10 @@ describe('HomeDashboardScreen', () => {
 
     await render(<HomeDashboardScreen />);
 
-    expect(screen.getByTestId('home-safe-to-spend-value')).toHaveTextContent('$1,550.00');
-    expect(screen.getByTestId('home-income-pill-value')).toHaveTextContent('+$6,800.00');
-    expect(screen.getByTestId('home-expenses-pill-value')).toHaveTextContent('-$3,450.00');
-    expect(screen.getByTestId('home-period-range-caption')).toHaveTextContent('Feb 1 to Feb 28');
+    expect(screen.getByTestId('net-balance-amount')).toHaveTextContent('$3,350.00');
+    expect(screen.getByTestId('net-balance-income')).toHaveTextContent('+$6,800.00');
+    expect(screen.getByTestId('net-balance-expenses')).toHaveTextContent('-$3,450.00');
+    expect(screen.getByTestId('home-quick-actions')).toBeOnTheScreen();
     expect(screen.getByTestId('home-loan-reminder-banner')).toBeOnTheScreen();
     expect(screen.getByTestId('home-alerts-button-dot')).toBeOnTheScreen();
 
@@ -183,11 +183,19 @@ describe('HomeDashboardScreen', () => {
     expect(screen.getByTestId('home-alerts-sheet')).toBeOnTheScreen();
     await fireEvent.press(screen.getByTestId('home-alerts-close'));
 
-    // Open period picker and select previous period
-    await fireEvent.press(screen.getByTestId('home-period-pill'));
-    const janOption = await screen.findByText('January 2026');
-    await fireEvent.press(janOption);
-    expect(useAppStore.getState().selectedPeriodOffset).toBe(-1);
+    // Switch timeframe to This Month
+    await fireEvent.press(screen.getByTestId('balance-timeframe-button'));
+    await fireEvent.press(screen.getByTestId('timeframe-option-this_month'));
+    expect(screen.getByTestId('net-balance-amount')).toHaveTextContent('$450.00');
+
+    // Quick actions
+    await fireEvent.press(screen.getByTestId('quick-action-scan-receipt'));
+    expect(useAppStore.getState().isQuickAddOpen).toBe(true);
+    expect(useAppStore.getState().quickAddMode).toBe('expense');
+    expect(useAppStore.getState().quickAddInitialAction).toBe('scan');
+
+    await fireEvent.press(screen.getByTestId('quick-action-envelopes'));
+    expect(mockNavigate).toHaveBeenCalledWith('/(tabs)/budgets');
 
     // Dismiss loan reminder
     await fireEvent.press(screen.getByText('Dismiss'));

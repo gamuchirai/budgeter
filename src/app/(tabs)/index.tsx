@@ -7,7 +7,6 @@ import {
   Button,
   Card,
   Icon,
-  PeriodPickerSheet,
   Screen,
   Toast,
 } from '@/components/ui';
@@ -15,10 +14,11 @@ import { useTabBarClearance } from '@/components/navigation/HearthTabBar';
 import { dismissLoanReminder } from '@/features/home/actions';
 import { HomeAlertsSheet } from '@/features/home/components/HomeAlertsSheet';
 import { HomeHeader } from '@/features/home/components/HomeHeader';
+import { HomeQuickActions } from '@/features/home/components/HomeQuickActions';
 import { LoanReminderBanner } from '@/features/home/components/LoanReminderBanner';
+import { NetBalanceCard } from '@/features/home/components/NetBalanceCard';
 import { RecentTransactionsCard } from '@/features/home/components/RecentTransactionsCard';
-import { SafeToSpendCard } from '@/features/home/components/SafeToSpendCard';
-import { SummaryPills } from '@/features/home/components/SummaryPills';
+import { type HomeTimeframe } from '@/features/home/queries';
 import { useHomeDashboard } from '@/features/home/use-home-dashboard';
 import { useTrackTabFocusPerf } from '@/lib/interaction-perf';
 import { useAppStore } from '@/store/app-store';
@@ -61,23 +61,34 @@ function HomeLoadingSkeleton() {
             backgroundColor: colors.surfaceSubtle,
           }}
         />
-        <View style={{ flexDirection: 'row', gap: spacing.md }}>
-          <View
-            style={{
-              flex: 1,
-              height: 80,
-              borderRadius: radii.card,
-              backgroundColor: colors.surfaceSubtle,
-            }}
-          />
-          <View
-            style={{
-              flex: 1,
-              height: 80,
-              borderRadius: radii.card,
-              backgroundColor: colors.surfaceSubtle,
-            }}
-          />
+        <View style={{ flexDirection: 'row', gap: spacing.sm }}>
+          {[0, 1, 2, 3].map((idx) => (
+            <View
+              key={idx}
+              style={{
+                flex: 1,
+                alignItems: 'center',
+                gap: spacing.xs,
+              }}
+            >
+              <View
+                style={{
+                  width: 56,
+                  height: 56,
+                  borderRadius: radii.pillCard,
+                  backgroundColor: colors.surfaceSubtle,
+                }}
+              />
+              <View
+                style={{
+                  width: 48,
+                  height: 12,
+                  borderRadius: radii.full,
+                  backgroundColor: colors.surfaceSubtle,
+                }}
+              />
+            </View>
+          ))}
         </View>
         <View
           style={{
@@ -97,12 +108,12 @@ export default function HomeDashboardScreen() {
   const tabBarClearance = useTabBarClearance();
   const { loadState, snapshot, error, refreshing, refresh, retry } = useHomeDashboard();
 
-  const selectedPeriodOffset = useAppStore((s) => s.selectedPeriodOffset);
-  const setSelectedPeriodOffset = useAppStore((s) => s.setSelectedPeriodOffset);
   const openQuickAdd = useAppStore((s) => s.openQuickAdd);
+  const openQuickAddCreate = useAppStore((s) => s.openQuickAddCreate);
+  const openQuickAddScan = useAppStore((s) => s.openQuickAddScan);
   const openTransactionDetail = useAppStore((s) => s.openTransactionDetail);
 
-  const [isPeriodPickerVisible, setPeriodPickerVisible] = useState(false);
+  const [timeframe, setTimeframe] = useState<HomeTimeframe>('all_time');
   const [isAlertsVisible, setAlertsVisible] = useState(false);
   const [toastMessage, setToastMessage] = useState<string | null>(null);
 
@@ -191,7 +202,7 @@ export default function HomeDashboardScreen() {
     const result = dismissLoanReminder({
       householdId: snapshot.household.id,
       loanId: snapshot.loanReminder.loanId,
-      monthKey: snapshot.selectedPeriod.monthKey,
+      monthKey: snapshot.currentPeriodMonthKey,
     });
     if (!result.ok) {
       setToastMessage(result.error.message);
@@ -221,25 +232,18 @@ export default function HomeDashboardScreen() {
           onPressAlerts={() => setAlertsVisible(true)}
         />
 
-        <SafeToSpendCard
+        <NetBalanceCard
           currencyCode={snapshot.household.baseCurrency}
-          heroBasis={snapshot.heroBasis}
-          budgetTargetCents={snapshot.budgetTargetCents}
-          totalOutflowCents={snapshot.totalOutflowCents}
-          safeToSpendCents={snapshot.safeToSpendCents}
-          isOver={snapshot.isOver}
-          progressRatio={snapshot.progressRatio}
-          periodLabel={snapshot.selectedPeriod.label}
-          rangeLabel={snapshot.selectedPeriod.rangeLabel}
-          showRangeLabel={snapshot.household.budgetResetDay > 1}
-          onPressPeriod={() => setPeriodPickerVisible(true)}
-          envelopeSummary={snapshot.envelopeSummary}
+          totalsByTimeframe={snapshot.totalsByTimeframe}
+          timeframe={timeframe}
+          onChangeTimeframe={setTimeframe}
         />
 
-        <SummaryPills
-          currencyCode={snapshot.household.baseCurrency}
-          periodIncomeCents={snapshot.periodIncomeCents}
-          totalOutflowCents={snapshot.totalOutflowCents}
+        <HomeQuickActions
+          onPressExpense={() => openQuickAddCreate('expense')}
+          onPressIncome={() => openQuickAddCreate('income')}
+          onPressScanReceipt={openQuickAddScan}
+          onPressEnvelopes={() => router.navigate('/(tabs)/budgets')}
         />
 
         {snapshot.loanReminder ? (
@@ -265,15 +269,6 @@ export default function HomeDashboardScreen() {
         onClose={() => setAlertsVisible(false)}
         onSelectLoanAlert={() => openQuickAdd('loan_banner')}
         onSelectEnvelopeAlert={() => router.navigate('/(tabs)/budgets')}
-      />
-
-      <PeriodPickerSheet
-        visible={isPeriodPickerVisible}
-        periods={snapshot.periods}
-        selectedOffset={selectedPeriodOffset}
-        budgetResetDay={snapshot.household.budgetResetDay}
-        onSelect={setSelectedPeriodOffset}
-        onClose={() => setPeriodPickerVisible(false)}
       />
 
       <Toast message={toastMessage} onDismiss={() => setToastMessage(null)} />

@@ -14,19 +14,25 @@ import {
   assertValidBudgetResetDay,
   formatRelativeCalendarDate,
   formatShortCalendarDate,
+  getBudgetPeriodWindow,
   getDaysInMonth,
-  listSelectablePeriods,
   resolveLocalDateStart,
   shiftYearMonth,
+  type BudgetPeriodWindow,
   type LocalCalendarDate,
-  type SelectablePeriod,
 } from '../../lib/period';
 import { ok, storageErr, type Result, type StorageError } from '../../lib/result';
 import { colors } from '../../theme/tokens';
 import { getEnvelopeAlertBanner, getEnvelopeSnapshot } from '../envelopes/queries';
 import { toStorageFailure } from '../sync/outbox';
 
-export type HeroBasis = 'income' | 'none';
+export type HomeTimeframe = 'all_time' | 'this_year' | 'this_month';
+
+export interface TimeframeTotals {
+  readonly netBalanceCents: number;
+  readonly incomeCents: number;
+  readonly outflowCents: number;
+}
 
 export interface HomeLoanReminder {
   readonly loanId: string;
@@ -76,30 +82,28 @@ export type HomeAlert =
 export interface HomeDashboardSnapshot {
   readonly household: HouseholdRow;
   readonly members: readonly MemberRow[];
-  readonly periods: readonly SelectablePeriod[];
-  readonly selectedPeriod: SelectablePeriod;
-  readonly totalBudgetedCents: number;
-  readonly periodIncomeCents: number;
-  readonly totalOutflowCents: number;
-  readonly heroBasis: HeroBasis;
-  readonly budgetTargetCents: number;
-  readonly safeToSpendCents: number;
-  readonly isOver: boolean;
-  readonly progressRatio: number;
+  readonly currentPeriodMonthKey: string;
+  readonly totalsByTimeframe: Record<HomeTimeframe, TimeframeTotals>;
   readonly loanReminder: HomeLoanReminder | null;
   readonly alerts: readonly HomeAlert[];
   readonly recentTransactions: readonly HomeRecentTransaction[];
-  readonly envelopeSummary?: {
-    readonly readyToAssignCents: number;
-    readonly leftInEnvelopesCents: number;
-    readonly isEnvelopeModeActive: boolean;
-  };
 }
 
 export interface HomeDashboardQueryInput {
   readonly currentDate: LocalCalendarDate;
-  readonly selectedOffset: number;
   readonly currentUserId?: string | null;
+}
+
+function buildTimeframeTotals(incomeRaw: number, outflowRaw: number): TimeframeTotals {
+  const incomeCents = Number(incomeRaw ?? 0);
+  const outflowCents = Number(outflowRaw ?? 0);
+  const netRaw = incomeCents - outflowCents;
+  const netBalanceCents = netRaw === 0 ? 0 : netRaw;
+  return {
+    netBalanceCents,
+    incomeCents,
+    outflowCents,
+  };
 }
 
 function compareCalendarDates(a: LocalCalendarDate, b: LocalCalendarDate): number {
@@ -128,7 +132,7 @@ function resolveEarliestLoanReminder(
   dbInstance: HearthDatabase,
   householdId: string,
   currentDate: LocalCalendarDate,
-  window: SelectablePeriod,
+  window: BudgetPeriodWindow,
 ): HomeLoanReminder | null {
   const activeLoans = dbInstance
     .select()
@@ -292,10 +296,7 @@ export function getHomeDashboardSnapshot(
       );
     }
 
-    const periods = listSelectablePeriods(input.currentDate, household.budgetResetDay, 13);
-    const clampedOffset = Math.max(-12, Math.min(0, Math.trunc(input.selectedOffset)));
-    const selectedPeriod =
-      periods.find((p) => p.offset === clampedOffset) ?? periods[0];
+    const currentPeriod = getBudgetPeriodWindow(input.currentDate, household.budgetResetDay);
 
     const activeMembers = dbInstance
       .select()
@@ -304,48 +305,47 @@ export function getHomeDashboardSnapshot(
       .orderBy(asc(members.createdAtMs))
       .all();
 
-    const totalBudgetedCents = 0;
+    const { year, month } = input.currentDate;
+    const yearStartMs = resolveLocalDateStart(year, 1, 1).ms;
+    const nextYearStartMs = resolveLocalDateStart(year + 1, 1, 1).ms;
+    const monthStartMs = resolveLocalDateStart(year, month, 1).ms;
+    const nextMonth = shiftYearMonth(year, month, 1);
+    const nextMonthStartMs = resolveLocalDateStart(nextMonth.year, nextMonth.month, 1).ms;
 
-    const periodTotalsRows = dbInstance
+    const totalsRow = dbInstance
       .select({
-        type: transactions.type,
-        totalCents: sql<number>`coalesce(sum(${transactions.amountCents}), 0)`,
+        allTimeIncomeCents: sql<number>`coalesce(sum(case when ${transactions.type} = 'income' then ${transactions.amountCents} else 0 end), 0)`,
+        allTimeOutflowCents: sql<number>`coalesce(sum(case when ${transactions.type} in ('expense', 'loan_payment') then ${transactions.amountCents} else 0 end), 0)`,
+        thisYearIncomeCents: sql<number>`coalesce(sum(case when ${transactions.type} = 'income' and ${transactions.occurredAtMs} >= ${yearStartMs} and ${transactions.occurredAtMs} < ${nextYearStartMs} then ${transactions.amountCents} else 0 end), 0)`,
+        thisYearOutflowCents: sql<number>`coalesce(sum(case when ${transactions.type} in ('expense', 'loan_payment') and ${transactions.occurredAtMs} >= ${yearStartMs} and ${transactions.occurredAtMs} < ${nextYearStartMs} then ${transactions.amountCents} else 0 end), 0)`,
+        thisMonthIncomeCents: sql<number>`coalesce(sum(case when ${transactions.type} = 'income' and ${transactions.occurredAtMs} >= ${monthStartMs} and ${transactions.occurredAtMs} < ${nextMonthStartMs} then ${transactions.amountCents} else 0 end), 0)`,
+        thisMonthOutflowCents: sql<number>`coalesce(sum(case when ${transactions.type} in ('expense', 'loan_payment') and ${transactions.occurredAtMs} >= ${monthStartMs} and ${transactions.occurredAtMs} < ${nextMonthStartMs} then ${transactions.amountCents} else 0 end), 0)`,
       })
       .from(transactions)
-      .where(
-        and(
-          eq(transactions.householdId, household.id),
-          isNull(transactions.deletedAtMs),
-          gte(transactions.occurredAtMs, selectedPeriod.startMs),
-          lt(transactions.occurredAtMs, selectedPeriod.endMs),
-        ),
-      )
-      .groupBy(transactions.type)
-      .all();
+      .where(and(eq(transactions.householdId, household.id), isNull(transactions.deletedAtMs)))
+      .get();
 
-    let periodIncomeCents = 0;
-    let totalOutflowCents = 0;
-    for (const row of periodTotalsRows) {
-      const amount = Number(row.totalCents ?? 0);
-      if (row.type === 'income') {
-        periodIncomeCents += amount;
-      } else if (row.type === 'expense' || row.type === 'loan_payment') {
-        totalOutflowCents += amount;
-      }
-    }
+    const totalsByTimeframe: Record<HomeTimeframe, TimeframeTotals> = {
+      all_time: buildTimeframeTotals(
+        totalsRow?.allTimeIncomeCents ?? 0,
+        totalsRow?.allTimeOutflowCents ?? 0,
+      ),
+      this_year: buildTimeframeTotals(
+        totalsRow?.thisYearIncomeCents ?? 0,
+        totalsRow?.thisYearOutflowCents ?? 0,
+      ),
+      this_month: buildTimeframeTotals(
+        totalsRow?.thisMonthIncomeCents ?? 0,
+        totalsRow?.thisMonthOutflowCents ?? 0,
+      ),
+    };
 
-    const heroBasis: HeroBasis = periodIncomeCents > 0 ? 'income' : 'none';
-    const budgetTargetCents = periodIncomeCents;
-
-    const loanReminder =
-      clampedOffset === 0
-        ? resolveEarliestLoanReminder(
-            dbInstance,
-            household.id,
-            input.currentDate,
-            selectedPeriod,
-          )
-        : null;
+    const loanReminder = resolveEarliestLoanReminder(
+      dbInstance,
+      household.id,
+      input.currentDate,
+      currentPeriod,
+    );
 
     const recentRows = dbInstance
       .select({
@@ -377,14 +377,7 @@ export function getHomeDashboardSnapshot(
         members,
         and(eq(transactions.memberId, members.id), isNull(members.deletedAtMs)),
       )
-      .where(
-        and(
-          eq(transactions.householdId, household.id),
-          isNull(transactions.deletedAtMs),
-          gte(transactions.occurredAtMs, selectedPeriod.startMs),
-          lt(transactions.occurredAtMs, selectedPeriod.endMs),
-        ),
-      )
+      .where(and(eq(transactions.householdId, household.id), isNull(transactions.deletedAtMs)))
       .orderBy(desc(transactions.occurredAtMs), desc(transactions.createdAtMs))
       .limit(5)
       .all();
@@ -423,27 +416,10 @@ export function getHomeDashboardSnapshot(
       {
         householdId: household.id,
         currentDate: input.currentDate,
-        selectedOffset: clampedOffset,
+        selectedOffset: 0,
       },
       dbInstance,
     );
-    const readyToAssignCents = envelopeRes.ok ? envelopeRes.value.readyToAssignCents : 0;
-    const leftInEnvelopesCents = envelopeRes.ok ? envelopeRes.value.leftInEnvelopesCents : 0;
-    const envelopeSpentCents = envelopeRes.ok
-      ? envelopeRes.value.periodSpentCents
-      : totalOutflowCents;
-    const totalEnvelopeFundsCents = Math.max(0, leftInEnvelopesCents + envelopeSpentCents);
-    const envelopeProgressRatio =
-      totalEnvelopeFundsCents > 0
-        ? Math.min(1, envelopeSpentCents / totalEnvelopeFundsCents)
-        : envelopeSpentCents > 0
-          ? 1
-          : 0;
-    const envelopeSummary = {
-      readyToAssignCents,
-      leftInEnvelopesCents,
-      isEnvelopeModeActive: true,
-    };
 
     const alerts: HomeAlert[] = [];
     if (loanReminder) {
@@ -460,8 +436,8 @@ export function getHomeDashboardSnapshot(
       const envelopeBanner = getEnvelopeAlertBanner(
         {
           householdId: household.id,
-          monthKey: selectedPeriod.monthKey,
-          selectedOffset: clampedOffset,
+          monthKey: currentPeriod.monthKey,
+          selectedOffset: 0,
           envelopes: envelopeRes.value.envelopes,
           currentUserId: input.currentUserId ?? null,
         },
@@ -487,20 +463,11 @@ export function getHomeDashboardSnapshot(
     return ok({
       household,
       members: activeMembers,
-      periods,
-      selectedPeriod,
-      totalBudgetedCents,
-      periodIncomeCents,
-      totalOutflowCents,
-      heroBasis,
-      budgetTargetCents,
-      safeToSpendCents: leftInEnvelopesCents,
-      isOver: leftInEnvelopesCents < 0,
-      progressRatio: envelopeProgressRatio,
+      currentPeriodMonthKey: currentPeriod.monthKey,
+      totalsByTimeframe,
       loanReminder,
       alerts,
       recentTransactions,
-      envelopeSummary,
     });
   } catch (cause) {
     return toStorageFailure(cause, 'Failed to load home dashboard snapshot');

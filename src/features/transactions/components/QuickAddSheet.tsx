@@ -49,7 +49,12 @@ import { useSyncStore } from '@/features/sync/store';
 import { clearInteractionMark, markInteractionStage } from '@/lib/interaction-perf';
 import { createLogger } from '@/lib/logger';
 import { toLocalCalendarDate, type LocalCalendarDate } from '@/lib/period';
-import { queryAtRevision, useAppStore, type QuickAddMode } from '@/store/app-store';
+import {
+  queryAtRevision,
+  useAppStore,
+  type QuickAddInitialAction,
+  type QuickAddMode,
+} from '@/store/app-store';
 import { useThemeFont } from '@/theme/font-context';
 import { colors, radii, shadows, spacing, typography } from '@/theme/tokens';
 import { resolveActiveHouseholdContext } from '../context';
@@ -310,6 +315,7 @@ export function QuickAddSheet() {
   const quickAddMode = useAppStore((s) => s.quickAddMode);
   const quickAddLoanId = useAppStore((s) => s.quickAddLoanId);
   const quickAddEditingTransactionId = useAppStore((s) => s.quickAddEditingTransactionId);
+  const quickAddInitialAction = useAppStore((s) => s.quickAddInitialAction);
   const closeQuickAdd = useAppStore((s) => s.closeQuickAdd);
   const bumpDataRevision = useAppStore((s) => s.bumpDataRevision);
   const showToast = useAppStore((s) => s.showToast);
@@ -347,7 +353,7 @@ export function QuickAddSheet() {
     return null;
   }
 
-  const sessionKey = `${quickAddEditingTransactionId ?? 'create'}:${quickAddMode}:${quickAddLoanId ?? ''}`;
+  const sessionKey = `${quickAddEditingTransactionId ?? 'create'}:${quickAddMode}:${quickAddLoanId ?? ''}:${quickAddInitialAction ?? ''}`;
 
   return (
     <QuickAddSheetContent
@@ -355,6 +361,7 @@ export function QuickAddSheet() {
       initialData={initialData}
       quickAddLoanId={quickAddLoanId}
       quickAddEditingTransactionId={quickAddEditingTransactionId}
+      quickAddInitialAction={quickAddInitialAction}
       closeQuickAdd={closeQuickAdd}
       bumpDataRevision={bumpDataRevision}
       showToast={showToast}
@@ -366,6 +373,7 @@ interface QuickAddSheetContentProps {
   readonly initialData: QuickAddInitialData;
   readonly quickAddLoanId: string | null;
   readonly quickAddEditingTransactionId: string | null;
+  readonly quickAddInitialAction: QuickAddInitialAction;
   readonly closeQuickAdd: () => void;
   readonly bumpDataRevision: () => void;
   readonly showToast: (message: string) => void;
@@ -375,6 +383,7 @@ function QuickAddSheetContent({
   initialData,
   quickAddLoanId,
   quickAddEditingTransactionId,
+  quickAddInitialAction,
   closeQuickAdd,
   bumpDataRevision,
   showToast,
@@ -405,7 +414,11 @@ function QuickAddSheetContent({
   const [isTextInputFocused, setIsTextInputFocused] = useState(false);
   const [isDatePickerOpen, setIsDatePickerOpen] = useState(false);
   const [submitting, setSubmitting] = useState(false);
-  const [scannerOpen, setScannerOpen] = useState(false);
+  const [scannerOpen, setScannerOpen] = useState(
+    () =>
+      quickAddInitialAction === 'scan' &&
+      Boolean(initialData.household && initialData.actorMember && initialData.allCategories.length > 0),
+  );
   const [receiptDraft, setReceiptDraft] = useState<ReceiptScanCompletion | null>(null);
   const [receiptPillExpanded, setReceiptPillExpanded] = useState(false);
   const [foreignAmountConfirmed, setForeignAmountConfirmed] = useState(true);

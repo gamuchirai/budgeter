@@ -9,7 +9,8 @@ import {
   HomeHeader,
 } from '../../../src/features/home/components/HomeHeader';
 import { RecentTransactionsCard } from '../../../src/features/home/components/RecentTransactionsCard';
-import { SafeToSpendCard } from '../../../src/features/home/components/SafeToSpendCard';
+import { HomeQuickActions } from '../../../src/features/home/components/HomeQuickActions';
+import { NetBalanceCard } from '../../../src/features/home/components/NetBalanceCard';
 import { type HomeRecentTransaction } from '../../../src/features/home/queries';
 import { type SelectablePeriod } from '../../../src/lib/period';
 import { useAuthStore } from '../../../src/features/auth/store';
@@ -137,7 +138,10 @@ describe('RecentTransactionsCard', () => {
       />,
     );
 
-    expect(screen.getByText('No transactions this period')).toBeOnTheScreen();
+    expect(screen.getByText('No transactions yet')).toBeOnTheScreen();
+    expect(
+      screen.getByText('Tap Expense or + below to log your first transaction'),
+    ).toBeOnTheScreen();
   });
 
   // covers: AC-6
@@ -178,33 +182,64 @@ describe('RecentTransactionsCard', () => {
   });
 });
 
-describe('SafeToSpendCard (Envelope Hero)', () => {
-  it('always displays Left in Envelopes, Ready to Assign, and interactive period pill', async () => {
-    const onPressPeriod = jest.fn();
+describe('NetBalanceCard & HomeQuickActions', () => {
+  const sampleTotals = {
+    all_time: { netBalanceCents: 125_000, incomeCents: 200_000, outflowCents: 75_000 },
+    this_year: { netBalanceCents: 50_000, incomeCents: 80_000, outflowCents: 30_000 },
+    this_month: { netBalanceCents: 10_000, incomeCents: 25_000, outflowCents: 15_000 },
+  };
+
+  it('renders Total Balance, toggles privacy mask, and switches timeframe via modal (AC-3)', async () => {
+    const onChangeTimeframe = jest.fn();
     await render(
-      <SafeToSpendCard
+      <NetBalanceCard
         currencyCode="USD"
-        safeToSpendCents={42_500}
-        progressRatio={0.4}
-        periodLabel={basePeriod.label}
-        rangeLabel={basePeriod.rangeLabel}
-        showRangeLabel={true}
-        onPressPeriod={onPressPeriod}
-        envelopeSummary={{
-          leftInEnvelopesCents: 42_500,
-          readyToAssignCents: 15_000,
-          isEnvelopeModeActive: true,
-        }}
+        totalsByTimeframe={sampleTotals}
+        timeframe="all_time"
+        onChangeTimeframe={onChangeTimeframe}
       />,
     );
 
-    expect(screen.getByText('Left in Envelopes')).toBeOnTheScreen();
-    expect(screen.getByTestId('home-safe-to-spend-value')).toHaveTextContent('$425.00');
-    expect(screen.getByTestId('home-safe-to-spend-subtitle')).toHaveTextContent(
-      'Ready to Assign: $150.00',
+    expect(screen.getByText('Total Balance')).toBeOnTheScreen();
+    expect(screen.getByTestId('net-balance-amount')).toHaveTextContent('$1,250.00');
+    expect(screen.getByTestId('net-balance-income')).toHaveTextContent('+$2,000.00');
+    expect(screen.getByTestId('net-balance-expenses')).toHaveTextContent('-$750.00');
+
+    await fireEvent.press(screen.getByTestId('balance-privacy-toggle'));
+    expect(screen.getByTestId('net-balance-amount')).toHaveTextContent('••••');
+    expect(screen.getByTestId('net-balance-income')).toHaveTextContent('••••');
+    expect(screen.getByTestId('net-balance-expenses')).toHaveTextContent('••••');
+    expect(screen.getByLabelText('Balance hidden')).toBeOnTheScreen();
+    expect(screen.getByLabelText('Show amounts')).toBeOnTheScreen();
+
+    await fireEvent.press(screen.getByTestId('balance-timeframe-button'));
+    await fireEvent.press(screen.getByTestId('timeframe-option-this_year'));
+    expect(onChangeTimeframe).toHaveBeenCalledWith('this_year');
+  });
+
+  it('renders 4 quick action tiles and fires callbacks (AC-5)', async () => {
+    const onPressExpense = jest.fn();
+    const onPressIncome = jest.fn();
+    const onPressScanReceipt = jest.fn();
+    const onPressEnvelopes = jest.fn();
+
+    await render(
+      <HomeQuickActions
+        onPressExpense={onPressExpense}
+        onPressIncome={onPressIncome}
+        onPressScanReceipt={onPressScanReceipt}
+        onPressEnvelopes={onPressEnvelopes}
+      />,
     );
-    expect(screen.getByTestId('home-period-range-caption')).toHaveTextContent('Dec 15 to Jan 14');
-    await fireEvent.press(screen.getByTestId('home-period-pill'));
-    expect(onPressPeriod).toHaveBeenCalledTimes(1);
+
+    await fireEvent.press(screen.getByTestId('quick-action-expense'));
+    await fireEvent.press(screen.getByTestId('quick-action-income'));
+    await fireEvent.press(screen.getByTestId('quick-action-scan-receipt'));
+    await fireEvent.press(screen.getByTestId('quick-action-envelopes'));
+
+    expect(onPressExpense).toHaveBeenCalledTimes(1);
+    expect(onPressIncome).toHaveBeenCalledTimes(1);
+    expect(onPressScanReceipt).toHaveBeenCalledTimes(1);
+    expect(onPressEnvelopes).toHaveBeenCalledTimes(1);
   });
 });
