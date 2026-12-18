@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { Pressable, View } from 'react-native';
 
 import { AppText, Badge, Card, ProgressBar } from '@/components/ui';
+import { type EnvelopeCategoryComputation } from '@/features/envelopes/math';
 import { formatCurrencyCents } from '@/lib/currency';
 import { colors, radii, spacing } from '@/theme/tokens';
 import { type BudgetCategoryItem } from '../queries';
@@ -10,13 +11,21 @@ export interface BudgetCategoryCardProps {
   readonly item: BudgetCategoryItem;
   readonly currencyCode: string;
   readonly onPress: () => void;
+  readonly envelopeItem?: EnvelopeCategoryComputation | null;
+  readonly onPressCover?: () => void;
 }
 
 /**
  * Interactive category budget card displaying emoji tile, spent vs limit,
  * color-coded `ProgressBar`, integer `% used`, and status badge/readout.
  */
-export function BudgetCategoryCard({ item, currencyCode, onPress }: BudgetCategoryCardProps) {
+export function BudgetCategoryCard({
+  item,
+  currencyCode,
+  onPress,
+  envelopeItem,
+  onPressCover,
+}: BudgetCategoryCardProps) {
   const [pressed, setPressed] = useState(false);
   const spentFormatted = formatCurrencyCents(item.spentCents, currencyCode);
   const limitFormatted = formatCurrencyCents(item.limitCents, currencyCode);
@@ -114,6 +123,64 @@ export function BudgetCategoryCard({ item, currencyCode, onPress }: BudgetCatego
             />
           </View>
         </View>
+
+        {envelopeItem &&
+        (envelopeItem.availableCents !== 0 ||
+          envelopeItem.carriedOverCents !== 0 ||
+          envelopeItem.fundedCents > 0 ||
+          envelopeItem.needsCover) ? (
+          <View
+            style={{
+              flexDirection: 'row',
+              alignItems: 'center',
+              justifyContent: 'space-between',
+              gap: spacing.sm,
+              paddingTop: spacing.xs,
+              borderTopWidth: 1,
+              borderTopColor: colors.borderSubtle,
+            }}
+          >
+            <View style={{ flex: 1, gap: 2 }}>
+              <AppText
+                variant="caption"
+                weight="semibold"
+                tone={envelopeItem.needsCover ? 'expense' : 'secondary'}
+                tabular
+              >
+                Available: {formatCurrencyCents(envelopeItem.availableCents, currencyCode)}
+              </AppText>
+              {envelopeItem.carriedOverCents !== 0 ? (
+                <AppText variant="micro" tone="secondary" tabular>
+                  Carried over: {formatCurrencyCents(envelopeItem.carriedOverCents, currencyCode)}
+                </AppText>
+              ) : null}
+            </View>
+            {envelopeItem.needsCover ? (
+              <View style={{ flexDirection: 'row', alignItems: 'center', gap: spacing.xs }}>
+                <Badge label="Needs Cover" tone="danger" />
+                {onPressCover ? (
+                  <Pressable
+                    onPress={onPressCover}
+                    accessibilityRole="button"
+                    accessibilityLabel={`Cover ${item.category.name}`}
+                    style={{
+                      minHeight: spacing.minTouch,
+                      paddingHorizontal: spacing.sm,
+                      borderRadius: radii.full,
+                      backgroundColor: colors.brandTint,
+                      alignItems: 'center',
+                      justifyContent: 'center',
+                    }}
+                  >
+                    <AppText variant="caption" weight="semibold" tone="brand">
+                      Cover
+                    </AppText>
+                  </Pressable>
+                ) : null}
+              </View>
+            ) : null}
+          </View>
+        ) : null}
 
         <View
           style={{

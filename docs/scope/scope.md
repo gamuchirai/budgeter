@@ -25,6 +25,8 @@ _These are recommendations to keep your build orderly, not requirements. Skip an
 | 10 | Receipt OCR & parser proxy | Slice 5 | in-progress |
 | 11 | Family hub & household settings | Slice 6 | in-progress |
 | 12 | Receipt cloud storage & bill reminders | Slice 7 | in-progress |
+| 15 | Envelope budgeting & salary splitting | Slice 8 | in-progress |
+| 16 | Envelopes first UI & logic | Slice 8 | in-progress |
 
 ## Foundations
 
@@ -221,6 +223,35 @@ Sync compressed receipt thumbnails to private household cloud storage so any fam
 - [ ] Verify it: `/check verify receipt cloud storage & bill reminders`
 - [ ] Test it: `/test receipt cloud storage & bill reminders`
 Spec [0013](../specs/0013-receipt-details-sync-bill-reminders.md)
+
+## Slice 8: Envelope budgeting & salary splitting
+
+### 15. Envelope budgeting & salary splitting · in-progress
+Split incoming salaries into category envelopes with carried over balances and envelope transfers so each envelope balance acts as the real spending budget.
+**Done when:** you can split recorded income into envelopes, carry unspent balances across periods, transfer money between envelopes, and see real time envelope balances and unassigned cash on Home and Budgets.
+- [x] Design it (spec): `/architect envelope budgeting & salary splitting`
+- [x] Build it: `/develop envelope budgeting & salary splitting`
+  - [x] Additive schema, Drizzle migration, sync schemas, and Firestore rules (AC-1)
+  - [x] Envelope rollover queries, transfer & split rule repositories, and loan envelope provisioning (AC-2, AC-5, AC-6, AC-7)
+  - [x] Quick Add shortfall coverage and post income salary split flow (AC-3, AC-4, AC-7)
+  - [x] Home and Budgets envelope UI, Transfer & Split sheets, and admin split editor (AC-2 to AC-7)
+  - [x] Unit, Firestore Rules emulator, and RNTL component tests (AC-1 to AC-7)
+- [ ] Verify it: `/check verify envelope budgeting & salary splitting`
+- [x] Test it: `/test envelope budgeting & salary splitting`
+Spec [0015](../specs/0015-envelope-budgeting-salary-splitting/index.md) · code in `src/features/envelopes/`, `src/db/`, `src/features/sync/`, `src/features/transactions/`, `src/features/loans/`, `src/features/home/`, `src/features/budgets/`, `src/app/(tabs)/`, `firestore.rules`
+
+### 16. Envelopes first UI & logic · in-progress
+Retire legacy `Monthly Budgets` wording and `budgets.limitCents` cap logic across `Envelopes`, `Home`, `FamilyHub`, and `80%` alerts so the envelope balance is the real spending budget everywhere.
+**Done when:** the `Budgets` tab is renamed `Envelopes`, renders one `EnvelopeSummaryCard` plus `EnvelopeCategoryCard` list with `+ New Envelope` and `EnvelopeDetailSheet`, and `Home`, `FamilyHub`, and alerts use envelope math and wording.
+- [x] Design it (spec): `/architect envelopes first ui & logic`
+- [ ] Build it: `/develop envelopes first ui & logic`
+  - [ ] Build `EnvelopeSummaryCard` and `EnvelopeCategoryCard` (AC-2, AC-3)
+  - [ ] Drive `useBudgetsDashboard`, `80%` / `Needs Cover` alerts, and `getCategoryPeriodTransactions` from `getEnvelopeSnapshot` (AC-3, AC-4)
+  - [ ] Update `BudgetDetailSheet`, `BudgetsScreen`, tab label, `Home`, and `FamilyHub` to `Envelopes` UI and wording (AC-1 to AC-5)
+  - [ ] Update `budgets.test.tsx`, `home-components.test.tsx`, and `envelope-components.test.tsx` (AC-1 to AC-5)
+- [ ] Verify it: `/check verify envelopes first ui & logic`
+- [ ] Test it: `/test envelopes first ui & logic`
+Spec [0016](../specs/0016-budgets-envelope-ui-consolidation.md)
 
 ## Deferred
 Out of scope for the current build pass, kept so the plan stays honest.

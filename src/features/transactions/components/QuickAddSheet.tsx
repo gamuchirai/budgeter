@@ -28,6 +28,7 @@ import {
 } from '@/components/ui';
 import type { CategoryRow, HouseholdRow, MemberRow } from '@/db/schema';
 import { listActiveCategories } from '@/features/categories/repository';
+import { getEnvelopeSnapshot } from '@/features/envelopes/queries';
 import { logLoanPayment } from '@/features/loans/actions';
 import { formatCentsForInput } from '@/features/loans/form-parsers';
 import { getLoansDashboardSnapshot, type LoanCardItem } from '@/features/loans/queries';
@@ -41,6 +42,7 @@ import {
   deleteReceiptFile,
 } from '@/features/receipts/files';
 import { attachOrReplaceReceipt } from '@/features/receipts/repository';
+import { formatCurrencyCents } from '@/lib/currency';
 import { generateUuid } from '@/lib/uuid';
 import { syncEngine } from '@/features/sync/engine';
 import { useSyncStore } from '@/features/sync/store';
@@ -63,7 +65,12 @@ import {
   type KeypadKey,
 } from '../keypad';
 import { getLatestCategoryForType, getTransactionDetail } from '../queries';
-import { createTransaction, updateTransaction } from '../repository';
+import {
+  createTransaction,
+  createTransactionWithShortfallTransfer,
+  updateTransaction,
+  type ShortfallCoverOption,
+} from '../repository';
 import { DatePickerSheet } from './DatePickerSheet';
 
 const log = createLogger('transactions');
@@ -403,8 +410,11 @@ function QuickAddSheetContent({
   const [receiptPillExpanded, setReceiptPillExpanded] = useState(false);
   const [foreignAmountConfirmed, setForeignAmountConfirmed] = useState(true);
   const [zeroTotalDismissed, setZeroTotalDismissed] = useState(false);
+  const [shortfallCover, setShortfallCover] = useState<ShortfallCoverOption>({ kind: 'none' });
   const isOnline = useSyncStore.getState?.()?.syncStatus !== 'offline';
   const receiptDraftRef = useRef<ReceiptScanCompletion | null>(null);
+  const openSalarySplit = useAppStore((s) => s.openSalarySplit);
+  const dataRevision = useAppStore((s) => s.dataRevision);
 
   const isEditing = Boolean(quickAddEditingTransactionId);
   const today = useMemo(() => toLocalCalendarDate(), []);
@@ -492,6 +502,67 @@ function QuickAddSheetContent({
     !actorMember ||
     members.length === 0 ||
     (mode === 'loan_payment' ? unpaidLoans.length === 0 : modeCategories.length === 0);
+
+  const envelopeSnapshot = useMemo(() => {
+    void dataRevision;
+    if (!household) {
+      return null;
+    }
+    const res = getEnvelopeSnapshot({
+      householdId: household.id,
+      currentDate: today,
+      selectedOffset: 0,
+    });
+    return res.ok ? res.value : null;
+  }, [household, today, dataRevision]);
+
+  const isEnvelopeModeActive = useMemo(() => {
+    if (!household || !envelopeSnapshot) {
+      return false;
+    }
+    return (
+      household.envelopeModeEnabledAtMs !== null ||
+      envelopeSnapshot.readyToAssignCents > 0 ||
+      envelopeSnapshot.envelopes.some(
+        (e) =>
+          e.fundedCents > 0 ||
+          e.carriedOverCents !== 0 ||
+          e.transfersInCents > 0 ||
+          e.transfersOutCents > 0,
+      )
+    );
+  }, [household, envelopeSnapshot]);
+
+  const targetEnvelope = useMemo(() => {
+    if (!envelopeSnapshot) {
+      return null;
+    }
+    if (mode === 'loan_payment') {
+      if (!envelopeSnapshot.activeLoanEnvelopeCategoryId) {
+        return null;
+      }
+      return (
+        envelopeSnapshot.envelopes.find(
+          (e) => e.category.id === envelopeSnapshot.activeLoanEnvelopeCategoryId,
+        ) ?? null
+      );
+    }
+    if (mode === 'expense' && selectedCategoryId) {
+      return envelopeSnapshot.envelopes.find((e) => e.category.id === selectedCategoryId) ?? null;
+    }
+    return null;
+  }, [envelopeSnapshot, mode, selectedCategoryId]);
+
+  const currentAmountCents = parseRawInputToMinorUnits(rawInput, decimals);
+  const shortfallCents = useMemo(() => {
+    if (!isEnvelopeModeActive || isEditing || currentAmountCents <= 0) {
+      return 0;
+    }
+    if (mode !== 'expense' && mode !== 'loan_payment') {
+      return 0;
+    }
+    return Math.max(0, currentAmountCents - (targetEnvelope?.availableCents ?? 0));
+  }, [isEnvelopeModeActive, isEditing, currentAmountCents, mode, targetEnvelope]);
 
   const handleModeChange = useCallback(
     (nextMode: string) => {
@@ -708,6 +779,13 @@ function QuickAddSheetContent({
           return;
         }
 
+        if (isEnvelopeModeActive && !isEditing && shortfallCents > 0 && shortfallCover.kind === 'none') {
+          showToast(
+            `Short by ${formatCurrencyCents(shortfallCents, currencyCode)} — choose a cover source`,
+          );
+          return;
+        }
+
         const loanPayRes = logLoanPayment({
           householdId: household.id,
           loanId: selectedLoan.loan.id,
@@ -717,6 +795,7 @@ function QuickAddSheetContent({
           isExtraPrincipal,
           occurredAtMs,
           uid: readCurrentUid(),
+          shortfallCover: isEnvelopeModeActive && !isEditing ? shortfallCover : undefined,
         });
 
         if (!loanPayRes.ok) {
@@ -754,46 +833,98 @@ function QuickAddSheetContent({
       const resolvedTitle = titleInput.trim() || selectedCategory.name;
       const resolvedNote = noteInput.trim() || null;
 
-      const mutationRes = quickAddEditingTransactionId
-        ? updateTransaction({
-            householdId: household.id,
-            transactionId: quickAddEditingTransactionId,
-            memberId: selectedMemberId ?? undefined,
-            type: mode,
-            categoryId: selectedCategory.id,
-            loanId: null,
-            amountCents,
-            title: resolvedTitle,
-            note: resolvedNote,
-            occurredAtMs,
-          })
-        : createTransaction({
-            householdId: household.id,
-            actorMemberId: actorMember.id,
-            memberId: selectedMemberId ?? actorMember.id,
-            type: mode,
-            categoryId: selectedCategory.id,
-            loanId: null,
-            amountCents,
-            title: resolvedTitle,
-            note: resolvedNote,
-            occurredAtMs,
-          });
-
-      if (!mutationRes.ok) {
-        log.warn('Transaction save failed', {
-          code: mutationRes.error.code,
-          isEditing: Boolean(quickAddEditingTransactionId),
-        });
-        if (mutationRes.error.code === 'NOT_FOUND' && quickAddEditingTransactionId) {
-          closeQuickAdd();
-          bumpDataRevision();
-          showToast('This transaction was already deleted');
-          return;
-        }
-        showToast(mutationRes.error.message);
+      if (
+        mode === 'expense' &&
+        isEnvelopeModeActive &&
+        !isEditing &&
+        shortfallCents > 0 &&
+        shortfallCover.kind === 'none'
+      ) {
+        showToast(
+          `Short by ${formatCurrencyCents(shortfallCents, currencyCode)} — choose a cover source`,
+        );
         return;
       }
+
+      let savedTransaction: { id: string; householdId: string; occurredAtMs: number; updatedAtMs: number } | null =
+        null;
+
+      if (quickAddEditingTransactionId) {
+        const updateRes = updateTransaction({
+          householdId: household.id,
+          transactionId: quickAddEditingTransactionId,
+          memberId: selectedMemberId ?? undefined,
+          type: mode,
+          categoryId: selectedCategory.id,
+          loanId: null,
+          amountCents,
+          title: resolvedTitle,
+          note: resolvedNote,
+          occurredAtMs,
+        });
+        if (!updateRes.ok) {
+          log.warn('Transaction save failed', {
+            code: updateRes.error.code,
+            isEditing: true,
+          });
+          if (updateRes.error.code === 'NOT_FOUND') {
+            closeQuickAdd();
+            bumpDataRevision();
+            showToast('This transaction was already deleted');
+            return;
+          }
+          showToast(updateRes.error.message);
+          return;
+        }
+        savedTransaction = updateRes.value;
+      } else if (mode === 'expense' && isEnvelopeModeActive) {
+        const createRes = createTransactionWithShortfallTransfer({
+          householdId: household.id,
+          actorMemberId: actorMember.id,
+          memberId: selectedMemberId ?? actorMember.id,
+          type: mode,
+          categoryId: selectedCategory.id,
+          loanId: null,
+          amountCents,
+          title: resolvedTitle,
+          note: resolvedNote,
+          occurredAtMs,
+          shortfallCover,
+        });
+        if (!createRes.ok) {
+          log.warn('Transaction save failed', {
+            code: createRes.error.code,
+            isEditing: false,
+          });
+          showToast(createRes.error.message);
+          return;
+        }
+        savedTransaction = createRes.value.transaction;
+      } else {
+        const createRes = createTransaction({
+          householdId: household.id,
+          actorMemberId: actorMember.id,
+          memberId: selectedMemberId ?? actorMember.id,
+          type: mode,
+          categoryId: selectedCategory.id,
+          loanId: null,
+          amountCents,
+          title: resolvedTitle,
+          note: resolvedNote,
+          occurredAtMs,
+        });
+        if (!createRes.ok) {
+          log.warn('Transaction save failed', {
+            code: createRes.error.code,
+            isEditing: false,
+          });
+          showToast(createRes.error.message);
+          return;
+        }
+        savedTransaction = createRes.value;
+      }
+
+      const mutationRes = { ok: true as const, value: savedTransaction };
 
       if (mode === 'expense' && receiptDraftRef.current) {
         const draft = receiptDraftRef.current;
@@ -868,6 +999,13 @@ function QuickAddSheetContent({
       }
       closeQuickAdd();
       showToast(quickAddEditingTransactionId ? 'Transaction updated' : 'Saved to Activity');
+      if (!quickAddEditingTransactionId && mode === 'income') {
+        openSalarySplit({
+          amountCents,
+          occurredAtMs,
+          sourceTitle: resolvedTitle,
+        });
+      }
     } finally {
       submitLockRef.current = false;
       setSubmitting(false);
@@ -892,6 +1030,12 @@ function QuickAddSheetContent({
     quickAddEditingTransactionId,
     selectedMemberId,
     mode,
+    currencyCode,
+    isEditing,
+    isEnvelopeModeActive,
+    shortfallCents,
+    shortfallCover,
+    openSalarySplit,
     showToast,
     closeQuickAdd,
     bumpDataRevision,
@@ -1267,6 +1411,64 @@ function QuickAddSheetContent({
                 </View>
               ))}
             </View>
+          ) : null}
+
+          {isEnvelopeModeActive && !isEditing && shortfallCents > 0 && envelopeSnapshot ? (
+            <Card
+              padding="default"
+              style={{
+                backgroundColor: colors.badgeWarnBg,
+                borderColor: colors.badgeWarnBorder,
+                borderWidth: 1,
+                gap: spacing.xs,
+              }}
+            >
+              <AppText variant="caption" weight="semibold" style={{ color: colors.badgeWarnText }}>
+                Short by {formatCurrencyCents(shortfallCents, currencyCode)} in{' '}
+                {targetEnvelope?.category.name ?? 'envelope'}. Cover from:
+              </AppText>
+              <ChipGroup>
+                {envelopeSnapshot.readyToAssignCents >= shortfallCents ? (
+                  <Chip
+                    label={`Ready to Assign (${formatCurrencyCents(envelopeSnapshot.readyToAssignCents, currencyCode)})`}
+                    selected={shortfallCover.kind === 'ready_to_assign'}
+                    onPress={() => setShortfallCover({ kind: 'ready_to_assign' })}
+                  />
+                ) : null}
+                {envelopeSnapshot.envelopes
+                  .filter(
+                    (env) =>
+                      env.category.id !== targetEnvelope?.category.id &&
+                      env.availableCents >= shortfallCents,
+                  )
+                  .map((env) => (
+                    <Chip
+                      key={env.category.id}
+                      label={`${env.category.icon} ${env.category.name} (${formatCurrencyCents(env.availableCents, currencyCode)})`}
+                      selected={
+                        shortfallCover.kind === 'category' &&
+                        shortfallCover.sourceCategoryId === env.category.id
+                      }
+                      onPress={() =>
+                        setShortfallCover({
+                          kind: 'category',
+                          sourceCategoryId: env.category.id,
+                        })
+                      }
+                    />
+                  ))}
+              </ChipGroup>
+              {envelopeSnapshot.readyToAssignCents < shortfallCents &&
+              envelopeSnapshot.envelopes.every(
+                (env) =>
+                  env.category.id === targetEnvelope?.category.id ||
+                  env.availableCents < shortfallCents,
+              ) ? (
+                <AppText variant="caption" style={{ color: colors.badgeWarnText }}>
+                  No envelope or Ready to Assign has enough to cover this shortfall.
+                </AppText>
+              ) : null}
+            </Card>
           ) : null}
 
           {mode === 'loan_payment' ? (

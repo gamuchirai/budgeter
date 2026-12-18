@@ -11,6 +11,10 @@ import { BudgetSummaryCard } from '@/features/budgets/components/BudgetSummaryCa
 import { CategoryFormModal } from '@/features/budgets/components/CategoryFormModal';
 import { UnbudgetedSpendingSection } from '@/features/budgets/components/UnbudgetedSpendingSection';
 import { useBudgetsDashboard } from '@/features/budgets/use-budgets-dashboard';
+import { EnvelopeTransferSheet } from '@/features/envelopes/components/EnvelopeTransferSheet';
+import { SalarySplitSheet } from '@/features/envelopes/components/SalarySplitSheet';
+import { SplitRulesSheet } from '@/features/envelopes/components/SplitRulesSheet';
+import { formatCurrencyCents } from '@/lib/currency';
 import { useTrackTabFocusPerf } from '@/lib/interaction-perf';
 import { colors, radii, spacing } from '@/theme/tokens';
 
@@ -24,6 +28,8 @@ export default function BudgetsScreen() {
   const {
     loadState,
     snapshot,
+    envelopeSnapshot,
+    actorMember,
     error,
     refreshing,
     currentDate,
@@ -42,6 +48,10 @@ export default function BudgetsScreen() {
     openEditForm,
     openCategoryForm,
     closeCategoryForm,
+    openSalarySplit,
+    openEnvelopeTransfer,
+    openSplitRules,
+    softDeleteTransfer,
     closeModal,
     saveBudget,
     deleteBudget,
@@ -54,6 +64,14 @@ export default function BudgetsScreen() {
     () => new Set(snapshot?.budgetItems.map((item) => item.category.id) ?? []),
     [snapshot?.budgetItems],
   );
+
+  const envelopeByCategoryId = useMemo(() => {
+    const map = new Map<string, NonNullable<typeof envelopeSnapshot>['envelopes'][number]>();
+    for (const env of envelopeSnapshot?.envelopes ?? []) {
+      map.set(env.category.id, env);
+    }
+    return map;
+  }, [envelopeSnapshot]);
 
   if (loadState === 'loading') {
     return (
@@ -216,6 +234,61 @@ export default function BudgetsScreen() {
         currencyCode={snapshot.household.baseCurrency}
       />
 
+      {envelopeSnapshot ? (
+        <Card style={{ gap: spacing.sm }}>
+          <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
+            <View style={{ gap: 2 }}>
+              <AppText variant="caption" tone="secondary">
+                Ready to Assign
+              </AppText>
+              <AppText variant="pillStat" tabular tone="brand">
+                {formatCurrencyCents(
+                  envelopeSnapshot.readyToAssignCents,
+                  snapshot.household.baseCurrency,
+                )}
+              </AppText>
+            </View>
+            <View style={{ alignItems: 'flex-end', gap: 2 }}>
+              <AppText variant="caption" tone="secondary">
+                Left in Envelopes
+              </AppText>
+              <AppText variant="pillStat" tabular>
+                {formatCurrencyCents(
+                  envelopeSnapshot.leftInEnvelopesCents,
+                  snapshot.household.baseCurrency,
+                )}
+              </AppText>
+            </View>
+          </View>
+          <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: spacing.xs }}>
+            {envelopeSnapshot.readyToAssignCents > 0 && openSalarySplit ? (
+              <Button
+                label="Split Salary"
+                variant="primary"
+                onPress={openSalarySplit}
+                style={{ flexGrow: 1 }}
+              />
+            ) : null}
+            {openEnvelopeTransfer ? (
+              <Button
+                label="Transfer"
+                variant="secondary"
+                onPress={() => openEnvelopeTransfer(undefined, undefined)}
+                style={{ flexGrow: 1 }}
+              />
+            ) : null}
+            {openSplitRules ? (
+              <Button
+                label="Split Rules"
+                variant="soft"
+                onPress={openSplitRules}
+                style={{ flexGrow: 1 }}
+              />
+            ) : null}
+          </View>
+        </Card>
+      ) : null}
+
       {snapshot.budgetItems.length > 0 && snapshot.copyableFromPrevCount > 0 ? (
         <Pressable
           onPress={copyFromLastMonth}
@@ -269,11 +342,36 @@ export default function BudgetsScreen() {
               key={item.budget.id}
               item={item}
               currencyCode={snapshot.household.baseCurrency}
+              envelopeItem={envelopeByCategoryId.get(item.category.id) ?? null}
+              onPressCover={
+                openEnvelopeTransfer
+                  ? () => openEnvelopeTransfer(undefined, item.category.id)
+                  : undefined
+              }
               onPress={() => openDetail(item.budget.id)}
             />
           ))}
         </View>
       )}
+
+      {envelopeSnapshot && envelopeSnapshot.unassignedSpentCents > 0 ? (
+        <Card style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
+          <View style={{ flex: 1, gap: 2 }}>
+            <AppText variant="body" weight="semibold">
+              Unassigned Spending
+            </AppText>
+            <AppText variant="caption" tone="secondary">
+              Outflows without an active envelope
+            </AppText>
+          </View>
+          <AppText variant="meta" weight="semibold" tone="expense" tabular>
+            {formatCurrencyCents(
+              envelopeSnapshot.unassignedSpentCents,
+              snapshot.household.baseCurrency,
+            )}
+          </AppText>
+        </Card>
+      ) : null}
 
       <UnbudgetedSpendingSection
         items={snapshot.unbudgetedItems}
@@ -297,12 +395,71 @@ export default function BudgetsScreen() {
         currentDate={currentDate}
         currencyCode={snapshot.household.baseCurrency}
         isSubmitting={isSubmitting}
+        envelopeItem={
+          detailBudget ? (envelopeByCategoryId.get(detailBudget.category.id) ?? null) : null
+        }
+        envelopeTransfers={
+          detailBudget && envelopeSnapshot
+            ? envelopeSnapshot.recentTransfers.filter(
+                (tr) =>
+                  tr.transfer.fromCategoryId === detailBudget.category.id ||
+                  tr.transfer.toCategoryId === detailBudget.category.id,
+              )
+            : []
+        }
+        onSoftDeleteTransfer={softDeleteTransfer}
+        onOpenTransfer={
+          openEnvelopeTransfer
+            ? (catId) => openEnvelopeTransfer(catId, undefined)
+            : undefined
+        }
         onEditLimit={openEditForm}
         onDelete={(budgetId) => {
           void deleteBudget(budgetId);
         }}
         onClose={closeModal}
       />
+
+      {envelopeSnapshot && actorMember ? (
+        <>
+          <SalarySplitSheet
+            visible={modalState.type === 'salary_split'}
+            householdId={snapshot.household.id}
+            actorMemberId={actorMember.id}
+            currencyCode={snapshot.household.baseCurrency}
+            baseCents={envelopeSnapshot.readyToAssignCents}
+            onClose={closeModal}
+          />
+          <EnvelopeTransferSheet
+            visible={modalState.type === 'envelope_transfer'}
+            householdId={snapshot.household.id}
+            actorMemberId={actorMember.id}
+            currencyCode={snapshot.household.baseCurrency}
+            envelopes={envelopeSnapshot.envelopes}
+            readyToAssignCents={envelopeSnapshot.readyToAssignCents}
+            initialFromCategoryId={
+              modalState.type === 'envelope_transfer'
+                ? modalState.initialFromCategoryId
+                : undefined
+            }
+            initialToCategoryId={
+              modalState.type === 'envelope_transfer'
+                ? modalState.initialToCategoryId
+                : undefined
+            }
+            onClose={closeModal}
+          />
+          <SplitRulesSheet
+            visible={modalState.type === 'split_rules'}
+            householdId={snapshot.household.id}
+            actorMemberId={actorMember.id}
+            actorRole={actorMember.role}
+            envelopes={envelopeSnapshot.envelopes}
+            activeLoanEnvelopeCategoryId={envelopeSnapshot.activeLoanEnvelopeCategoryId}
+            onClose={closeModal}
+          />
+        </>
+      ) : null}
 
       <BudgetFormSheet
         visible={modalState.type === 'form'}

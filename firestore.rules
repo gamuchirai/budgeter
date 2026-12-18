@@ -42,6 +42,8 @@ rules_version = '2';
 //   - budgetResetDay: int (required, 1..31)
 //   - inviteCode: string (required, 6 chars, rotated via transaction)
 //   - inviteCodeUpdatedAtMs: int (required, >= 0, updated on invite rotation)
+//   - envelopeModeEnabledAtMs: int | null (optional, >= 0 if int)
+//   - loanEnvelopeCategoryId: string | null (optional, 1..128 chars if string)
 //   - createdAtMs: int (required, >= 0, immutable)
 //   - updatedAtMs: int (required, >= 0)
 //   - deletedAtMs: int | null (required)
@@ -75,6 +77,7 @@ rules_version = '2';
 //   - icon: string (required, 1..32 chars)
 //   - colorToken: string (required, 1..32 chars)
 //   - isDefault: bool (required)
+//   - isLoanEnvelope: bool (optional; true or changing requires household admin)
 //   - sortOrder: int (required)
 //   - createdAtMs: int (required, >= 0, immutable)
 //   - updatedAtMs: int (required, >= 0)
@@ -122,7 +125,7 @@ rules_version = '2';
 //   - householdId: string (required, == householdId, immutable)
 //   - memberId: string (required, 1..128 chars)
 //   - createdByMemberId: string (required, == callerMemberId on create, immutable)
-//   - categoryId: string | null (required; 1..128 if type in ['expense','income'], null if 'loan_payment')
+//   - categoryId: string | null (required; 1..128 if type in ['expense','income'], nullable 1..128 if 'loan_payment')
 //   - loanId: string | null (required; 1..128 if type == 'loan_payment', null otherwise)
 //   - type: string (required, 'expense' | 'income' | 'loan_payment')
 //   - amountCents: int (required, > 0)
@@ -150,6 +153,36 @@ rules_version = '2';
 //   - lineItemsJson: string (required, <= 32768 bytes/chars)
 //   - storagePath: string | null (required, <= 512 chars if string)
 //   - createdAtMs: int (required, >= 0, immutable)
+//   - updatedAtMs: int (required, >= 0)
+//   - deletedAtMs: int | null (required)
+//   - serverUpdatedAt: timestamp (optional/serverTimestamp)
+//   - lastOutboxId: string | null (optional, <= 128 chars)
+//
+// Subcollection: households/{householdId}/envelope_transfers/{transferId}
+// Document ID: UUIDv4 string (1..128 chars)
+// Fields (Active member create with memberId == callerMemberId; soft-delete/LWW update):
+//   - id: string (required, == transferId, immutable)
+//   - householdId: string (required, == householdId, immutable)
+//   - memberId: string (required, == callerMemberId on create, immutable)
+//   - fromCategoryId: string | null (required, 1..128 if string, immutable)
+//   - toCategoryId: string | null (required, 1..128 if string, immutable; != fromCategoryId; at least one non-null)
+//   - amountCents: int (required, 1..999999999, immutable)
+//   - note: string | null (required, <= 1000 chars if string)
+//   - occurredAtMs: int (required, immutable)
+//   - createdAtMs: int (required, >= 0, immutable)
+//   - updatedAtMs: int (required, >= 0)
+//   - deletedAtMs: int | null (required)
+//   - serverUpdatedAt: timestamp (optional/serverTimestamp)
+//   - lastOutboxId: string | null (optional, <= 128 chars)
+//
+// Subcollection: households/{householdId}/envelope_split_rules/{ruleId}
+// Document ID: ${householdId}_${categoryId}
+// Fields (Admin-only create/update; active member read):
+//   - id: string (required, == ruleId, immutable)
+//   - householdId: string (required, == householdId, immutable)
+//   - categoryId: string (required, 1..128 chars, immutable)
+//   - splitBasisPoints: int (required, 0..10000)
+//   - createdAtMs: int (required, >= 0, <= resource.data.createdAtMs on restore)
 //   - updatedAtMs: int (required, >= 0)
 //   - deletedAtMs: int | null (required)
 //   - serverUpdatedAt: timestamp (optional/serverTimestamp)
@@ -345,6 +378,7 @@ service cloud.firestore {
       let allowedFields = [
         'id', 'name', 'baseCurrency', 'budgetResetDay',
         'inviteCode', 'inviteCodeUpdatedAtMs',
+        'envelopeModeEnabledAtMs', 'loanEnvelopeCategoryId',
         'createdAtMs', 'updatedAtMs', 'deletedAtMs',
         'serverUpdatedAt', 'lastOutboxId'
       ];
@@ -366,6 +400,8 @@ service cloud.firestore {
         isNonEmptyString(data.inviteCode, 16) &&
         data.inviteCodeUpdatedAtMs is int &&
         data.inviteCodeUpdatedAtMs >= 0 &&
+        (!('envelopeModeEnabledAtMs' in data) || data.envelopeModeEnabledAtMs == null || (data.envelopeModeEnabledAtMs is int && data.envelopeModeEnabledAtMs >= 0)) &&
+        (!('loanEnvelopeCategoryId' in data) || data.loanEnvelopeCategoryId == null || isNonEmptyString(data.loanEnvelopeCategoryId, 128)) &&
         isValidSyncMetadata(data);
     }
 
@@ -397,10 +433,14 @@ service cloud.firestore {
         isValidSyncMetadata(data);
     }
 
+    function isLoanEnvelopeCategory(data) {
+      return ('isLoanEnvelope' in data) && data.isLoanEnvelope == true;
+    }
+
     function isValidCategory(data, householdId, categoryId) {
       let allowedFields = [
         'id', 'householdId', 'name', 'kind', 'icon', 'colorToken',
-        'isDefault', 'sortOrder',
+        'isDefault', 'isLoanEnvelope', 'sortOrder',
         'createdAtMs', 'updatedAtMs', 'deletedAtMs',
         'serverUpdatedAt', 'lastOutboxId'
       ];
@@ -420,6 +460,7 @@ service cloud.firestore {
         isNonEmptyString(data.icon, 32) &&
         isNonEmptyString(data.colorToken, 32) &&
         data.isDefault is bool &&
+        (!('isLoanEnvelope' in data) || data.isLoanEnvelope is bool) &&
         data.sortOrder is int &&
         isValidSyncMetadata(data);
     }
@@ -507,7 +548,7 @@ service cloud.firestore {
         isNonEmptyString(data.createdByMemberId, 128) &&
         data.type in ['expense', 'income', 'loan_payment'] &&
         (
-          (data.type == 'loan_payment' && isNonEmptyString(data.loanId, 128) && data.categoryId == null) ||
+          (data.type == 'loan_payment' && isNonEmptyString(data.loanId, 128) && (data.categoryId == null || isNonEmptyString(data.categoryId, 128))) ||
           (data.type != 'loan_payment' && isNonEmptyString(data.categoryId, 128) && data.loanId == null)
         ) &&
         data.amountCents is int &&
@@ -549,6 +590,61 @@ service cloud.firestore {
         data.lineItemsJson is string &&
         data.lineItemsJson.size() <= 32768 &&
         isNullableString(data.storagePath, 512) &&
+        isValidSyncMetadata(data);
+    }
+
+    function isValidEnvelopeTransfer(data, householdId, transferId) {
+      let allowedFields = [
+        'id', 'householdId', 'memberId', 'fromCategoryId', 'toCategoryId',
+        'amountCents', 'note', 'occurredAtMs',
+        'createdAtMs', 'updatedAtMs', 'deletedAtMs',
+        'serverUpdatedAt', 'lastOutboxId'
+      ];
+      let requiredFields = [
+        'id', 'householdId', 'memberId', 'fromCategoryId', 'toCategoryId',
+        'amountCents', 'note', 'occurredAtMs',
+        'createdAtMs', 'updatedAtMs', 'deletedAtMs'
+      ];
+      return hasRequiredFields(data, requiredFields) &&
+        hasOnlyAllowedFields(data, allowedFields) &&
+        isNonEmptyString(data.id, 128) &&
+        data.id == transferId &&
+        isNonEmptyString(data.householdId, 128) &&
+        data.householdId == householdId &&
+        isNonEmptyString(data.memberId, 128) &&
+        (data.fromCategoryId == null || isNonEmptyString(data.fromCategoryId, 128)) &&
+        (data.toCategoryId == null || isNonEmptyString(data.toCategoryId, 128)) &&
+        (data.fromCategoryId != null || data.toCategoryId != null) &&
+        data.fromCategoryId != data.toCategoryId &&
+        data.amountCents is int &&
+        data.amountCents >= 1 &&
+        data.amountCents <= 999999999 &&
+        isNullableString(data.note, 1000) &&
+        data.occurredAtMs is int &&
+        isValidSyncMetadata(data);
+    }
+
+    function isValidEnvelopeSplitRule(data, householdId, ruleId) {
+      let allowedFields = [
+        'id', 'householdId', 'categoryId', 'splitBasisPoints',
+        'createdAtMs', 'updatedAtMs', 'deletedAtMs',
+        'serverUpdatedAt', 'lastOutboxId'
+      ];
+      let requiredFields = [
+        'id', 'householdId', 'categoryId', 'splitBasisPoints',
+        'createdAtMs', 'updatedAtMs', 'deletedAtMs'
+      ];
+      return hasRequiredFields(data, requiredFields) &&
+        hasOnlyAllowedFields(data, allowedFields) &&
+        isNonEmptyString(data.id, 260) &&
+        data.id == ruleId &&
+        isNonEmptyString(data.householdId, 128) &&
+        data.householdId == householdId &&
+        isNonEmptyString(data.categoryId, 128) &&
+        ruleId == householdId + '_' + data.categoryId &&
+        data.splitBasisPoints is int &&
+        data.splitBasisPoints >= 0 &&
+        data.splitBasisPoints <= 10000 &&
         isValidSyncMetadata(data);
     }
 
@@ -649,6 +745,7 @@ service cloud.firestore {
           resource.data.deletedAtMs == null &&
           request.resource.data.diff(resource.data).affectedKeys().hasOnly([
             'name', 'baseCurrency', 'budgetResetDay',
+            'envelopeModeEnabledAtMs', 'loanEnvelopeCategoryId',
             'updatedAtMs', 'deletedAtMs', 'serverUpdatedAt', 'lastOutboxId'
           ]) &&
           isValidHousehold(request.resource.data, householdId) &&
@@ -719,11 +816,13 @@ service cloud.firestore {
         allow read: if isActiveHouseholdMember(householdId);
         allow delete: if false;
         allow create: if (isActiveHouseholdMember(householdId) || isCreatingHouseholdAdmin(householdId)) &&
-          isValidCategory(request.resource.data, householdId, categoryId);
+          isValidCategory(request.resource.data, householdId, categoryId) &&
+          (!isLoanEnvelopeCategory(request.resource.data) || isHouseholdAdmin(householdId) || isCreatingHouseholdAdmin(householdId));
         allow update: if isActiveHouseholdMember(householdId) &&
           resource.data.deletedAtMs == null &&
           areImmutableFieldsUnchanged(['id', 'householdId', 'createdAtMs']) &&
           isValidCategory(request.resource.data, householdId, categoryId) &&
+          ((!isLoanEnvelopeCategory(request.resource.data) && !isLoanEnvelopeCategory(resource.data)) || isHouseholdAdmin(householdId)) &&
           isLwwOrIdempotentUpdate();
       }
 
@@ -774,6 +873,35 @@ service cloud.firestore {
           resource.data.deletedAtMs == null &&
           areImmutableFieldsUnchanged(['id', 'householdId', 'transactionId', 'createdAtMs']) &&
           isValidReceipt(request.resource.data, householdId, receiptId) &&
+          isLwwOrIdempotentUpdate();
+      }
+
+      match /envelope_transfers/{transferId} {
+        allow read: if isActiveHouseholdMember(householdId);
+        allow delete: if false;
+        allow create: if isActiveHouseholdMember(householdId) &&
+          request.resource.data.memberId == callerMemberId() &&
+          isValidEnvelopeTransfer(request.resource.data, householdId, transferId);
+        allow update: if isActiveHouseholdMember(householdId) &&
+          resource.data.deletedAtMs == null &&
+          areImmutableFieldsUnchanged([
+            'id', 'householdId', 'memberId', 'createdAtMs',
+            'fromCategoryId', 'toCategoryId', 'amountCents', 'occurredAtMs'
+          ]) &&
+          isValidEnvelopeTransfer(request.resource.data, householdId, transferId) &&
+          isLwwOrIdempotentUpdate();
+      }
+
+      match /envelope_split_rules/{ruleId} {
+        allow read: if isActiveHouseholdMember(householdId);
+        allow delete: if false;
+        allow create: if isHouseholdAdmin(householdId) &&
+          isValidEnvelopeSplitRule(request.resource.data, householdId, ruleId);
+        allow update: if isHouseholdAdmin(householdId) &&
+          (resource.data.deletedAtMs == null || request.resource.data.deletedAtMs == null) &&
+          areImmutableFieldsUnchanged(['id', 'householdId', 'categoryId']) &&
+          request.resource.data.createdAtMs <= resource.data.createdAtMs &&
+          isValidEnvelopeSplitRule(request.resource.data, householdId, ruleId) &&
           isLwwOrIdempotentUpdate();
       }
     }

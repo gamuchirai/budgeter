@@ -10,6 +10,8 @@ import {
   useOverlayInsets,
 } from '@/components/ui';
 import { formatCurrencyCents } from '@/lib/currency';
+import { type EnvelopeCategoryComputation } from '@/features/envelopes/math';
+import { type EnvelopeTransferDetail } from '@/features/envelopes/queries';
 import { formatRelativeCalendarDate, type LocalCalendarDate } from '@/lib/period';
 import { colors, radii, shadows, spacing } from '@/theme/tokens';
 import { type BudgetCategoryItem, type CategoryPeriodTransaction } from '../queries';
@@ -24,6 +26,10 @@ export interface BudgetDetailSheetProps {
   readonly onEditLimit: (item: BudgetCategoryItem) => void;
   readonly onDelete: (budgetId: string) => void;
   readonly onClose: () => void;
+  readonly envelopeItem?: EnvelopeCategoryComputation | null;
+  readonly envelopeTransfers?: readonly EnvelopeTransferDetail[];
+  readonly onSoftDeleteTransfer?: (transferId: string) => void;
+  readonly onOpenTransfer?: (categoryId: string) => void;
 }
 
 /**
@@ -40,6 +46,10 @@ export function BudgetDetailSheet({
   onEditLimit,
   onDelete,
   onClose,
+  envelopeItem,
+  envelopeTransfers = [],
+  onSoftDeleteTransfer,
+  onOpenTransfer,
 }: BudgetDetailSheetProps) {
   const [confirmingBudgetId, setConfirmingBudgetId] = useState<string | null>(null);
   const { topInset, bottomPadding } = useOverlayInsets();
@@ -240,6 +250,38 @@ export function BudgetDetailSheet({
             </View>
           )}
 
+          {envelopeItem ? (
+            <View
+              style={{
+                flexDirection: 'row',
+                alignItems: 'center',
+                justifyContent: 'space-between',
+                backgroundColor: colors.surfaceMuted,
+                borderRadius: radii.input,
+                paddingHorizontal: spacing.md,
+                paddingVertical: spacing.sm,
+                gap: spacing.sm,
+              }}
+            >
+              <View style={{ flex: 1, gap: 2 }}>
+                <AppText variant="caption" weight="semibold" tabular>
+                  Envelope Available: {formatCurrencyCents(envelopeItem.availableCents, currencyCode)}
+                </AppText>
+                <AppText variant="micro" tone="secondary" tabular>
+                  Carried over {formatCurrencyCents(envelopeItem.carriedOverCents, currencyCode)} · Funded{' '}
+                  {formatCurrencyCents(envelopeItem.fundedCents, currencyCode)}
+                </AppText>
+              </View>
+              {onOpenTransfer ? (
+                <Button
+                  label="Transfer"
+                  variant="secondary"
+                  onPress={() => onOpenTransfer(item.category.id)}
+                />
+              ) : null}
+            </View>
+          ) : null}
+
           <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
             <AppText variant="sectionHeading">Expenses this period</AppText>
             <Badge label={`${transactions.length}`} tone="neutral" />
@@ -310,6 +352,66 @@ export function BudgetDetailSheet({
                 ))}
               </View>
             )}
+
+            {envelopeTransfers.length > 0 ? (
+              <View style={{ marginTop: spacing.md, gap: spacing.xs }}>
+                <AppText variant="sectionHeading">Envelope transfers</AppText>
+                {envelopeTransfers.map((tr) => {
+                  const isInbound = tr.transfer.toCategoryId === item.category.id;
+                  const counterparty = isInbound
+                    ? tr.fromCategoryName ?? 'Ready to Assign'
+                    : tr.toCategoryName ?? 'Ready to Assign';
+                  return (
+                    <View
+                      key={tr.transfer.id}
+                      style={{
+                        flexDirection: 'row',
+                        alignItems: 'center',
+                        justifyContent: 'space-between',
+                        gap: spacing.sm,
+                        paddingVertical: spacing.xs,
+                        borderTopWidth: 1,
+                        borderTopColor: colors.borderSubtle,
+                      }}
+                    >
+                      <View style={{ flex: 1, minWidth: 0 }}>
+                        <AppText variant="body" weight="medium" numberOfLines={1}>
+                          {isInbound ? `From ${counterparty}` : `To ${counterparty}`}
+                        </AppText>
+                        <AppText variant="caption" tone="secondary" numberOfLines={1}>
+                          {formatRelativeCalendarDate(tr.transfer.occurredAtMs, currentDate)}
+                          {tr.transfer.note ? ` · ${tr.transfer.note}` : ''}
+                        </AppText>
+                      </View>
+                      <AppText
+                        variant="meta"
+                        weight="semibold"
+                        tone={isInbound ? 'income' : 'expense'}
+                        tabular
+                      >
+                        {isInbound ? '+' : '-'}
+                        {formatCurrencyCents(tr.transfer.amountCents, currencyCode)}
+                      </AppText>
+                      {onSoftDeleteTransfer ? (
+                        <Pressable
+                          onPress={() => onSoftDeleteTransfer(tr.transfer.id)}
+                          accessibilityRole="button"
+                          accessibilityLabel={`Delete transfer ${tr.transfer.id}`}
+                          style={{
+                            minHeight: spacing.minTouch,
+                            minWidth: spacing.minTouch,
+                            alignItems: 'center',
+                            justifyContent: 'center',
+                          }}
+                        >
+                          <Icon name="trash" size={16} color={colors.coral} />
+                        </Pressable>
+                      ) : null}
+                    </View>
+                  );
+                })}
+              </View>
+            ) : null}
           </ScrollView>
         </View>
       </View>

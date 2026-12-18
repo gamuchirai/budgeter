@@ -7,6 +7,12 @@ const log = createLogger('ui');
 export type QuickAddStubContext = 'default' | 'loan_banner';
 export type QuickAddMode = 'expense' | 'income' | 'loan_payment';
 
+export interface SalarySplitPrompt {
+  readonly amountCents: number;
+  readonly occurredAtMs: number;
+  readonly sourceTitle: string;
+}
+
 const MIN_PERIOD_OFFSET = -12;
 const MAX_PERIOD_OFFSET = 0;
 
@@ -22,6 +28,7 @@ interface AppUiState {
   quickAddMode: QuickAddMode;
   quickAddLoanId: string | null;
   quickAddEditingTransactionId: string | null;
+  salarySplitPrompt: SalarySplitPrompt | null;
   activeDetailTransactionId: string | null;
   toastMessage: string | null;
   toastRevision: number;
@@ -33,6 +40,8 @@ interface AppUiState {
   openQuickAddLoan: (loanId?: string | null) => void;
   openQuickAddEdit: (transactionId: string) => void;
   closeQuickAdd: () => void;
+  openSalarySplit: (prompt: SalarySplitPrompt) => void;
+  closeSalarySplit: () => void;
   openTransactionDetail: (transactionId: string) => void;
   closeTransactionDetail: () => void;
   showToast: (message: string) => void;
@@ -48,6 +57,7 @@ export const useAppStore = create<AppUiState>((set) => ({
   quickAddMode: 'expense',
   quickAddLoanId: null,
   quickAddEditingTransactionId: null,
+  salarySplitPrompt: null,
   activeDetailTransactionId: null,
   toastMessage: null,
   toastRevision: 0,
@@ -108,6 +118,14 @@ export const useAppStore = create<AppUiState>((set) => ({
       quickAddLoanId: null,
       quickAddEditingTransactionId: null,
     }),
+  openSalarySplit: (prompt) =>
+    set({
+      salarySplitPrompt: prompt,
+    }),
+  closeSalarySplit: () =>
+    set({
+      salarySplitPrompt: null,
+    }),
   openTransactionDetail: (transactionId) => {
     markInteractionStart('transaction_detail_open');
     set({
@@ -139,6 +157,7 @@ export const useAppStore = create<AppUiState>((set) => ({
       quickAddMode: 'expense',
       quickAddLoanId: null,
       quickAddEditingTransactionId: null,
+      salarySplitPrompt: null,
       activeDetailTransactionId: null,
       toastMessage: null,
       toastRevision: 0,

@@ -8,7 +8,13 @@ import { db } from '@/db/client';
 import { authSessionState } from '@/db/schema';
 import { useAuthStore } from '@/features/auth/store';
 import { createCategory } from '@/features/categories/repository';
+import {
+  getEnvelopeSnapshot,
+  type EnvelopeSnapshot,
+} from '@/features/envelopes/queries';
+import { softDeleteEnvelopeTransfer } from '@/features/envelopes/repository';
 import { syncEngine } from '@/features/sync/engine';
+import { resolveActiveHouseholdContext } from '@/features/transactions/context';
 import { formatCurrencyCents, parseCurrencyInputToCents } from '@/lib/currency';
 import { createLogger } from '@/lib/logger';
 import { toLocalCalendarDate, type LocalCalendarDate } from '@/lib/period';
@@ -47,11 +53,20 @@ export type BudgetsModalState =
       readonly type: 'category_form';
       readonly returnDraftAmountText: string;
       readonly previousCategoryId: string | null;
-    };
+    }
+  | { readonly type: 'salary_split' }
+  | {
+      readonly type: 'envelope_transfer';
+      readonly initialFromCategoryId?: string | null;
+      readonly initialToCategoryId?: string | null;
+    }
+  | { readonly type: 'split_rules' };
 
 export interface UseBudgetsDashboardResult {
   readonly loadState: BudgetsLoadState;
   readonly snapshot: BudgetsScreenSnapshot | null;
+  readonly envelopeSnapshot?: EnvelopeSnapshot | null;
+  readonly actorMember?: { readonly id: string; readonly role: 'admin' | 'member' } | null;
   readonly error: StorageError | null;
   readonly refreshing: boolean;
   readonly currentDate: LocalCalendarDate;
@@ -70,6 +85,10 @@ export interface UseBudgetsDashboardResult {
   readonly openEditForm: (item: BudgetCategoryItem) => void;
   readonly openCategoryForm: (draftAmountText: string, currentCategoryId: string | null) => void;
   readonly closeCategoryForm: () => void;
+  readonly openSalarySplit?: () => void;
+  readonly openEnvelopeTransfer?: (fromCategoryId?: string | null, toCategoryId?: string | null) => void;
+  readonly openSplitRules?: () => void;
+  readonly softDeleteTransfer?: (transferId: string) => void;
   readonly closeModal: () => void;
   readonly saveBudget: (categoryId: string | null, amountText: string) => boolean;
   readonly deleteBudget: (budgetId: string) => boolean;
@@ -176,6 +195,32 @@ export function useBudgetsDashboard(): UseBudgetsDashboardResult {
   const snapshot = queryResult?.ok ? queryResult.value : null;
   const error = queryResult && !queryResult.ok ? queryResult.error : null;
 
+  const envelopeSnapshot = useMemo(() => {
+    if (!snapshot) {
+      return null;
+    }
+    const envRes = getEnvelopeSnapshot({
+      householdId: snapshot.household.id,
+      currentDate,
+      selectedOffset,
+    });
+    return envRes.ok ? envRes.value : null;
+  }, [snapshot, currentDate, selectedOffset]);
+
+  const actorMember = useMemo(() => {
+    if (!snapshot) {
+      return null;
+    }
+    const ctx = resolveActiveHouseholdContext();
+    if (!ctx.ok || !ctx.value || !ctx.value.actorMember) {
+      return null;
+    }
+    return {
+      id: ctx.value.actorMember.id,
+      role: ctx.value.actorMember.role,
+    };
+  }, [snapshot]);
+
   const detailBudget = useMemo(() => {
     if (modalState.type !== 'detail' || !snapshot) {
       return null;
@@ -221,6 +266,46 @@ export function useBudgetsDashboard(): UseBudgetsDashboardResult {
     setCategoryFormError(null);
     setModalState({ type: 'closed' });
   }, []);
+
+  const openSalarySplit = useCallback(() => {
+    setModalState({ type: 'salary_split' });
+  }, []);
+
+  const openEnvelopeTransfer = useCallback(
+    (initialFromCategoryId?: string | null, initialToCategoryId?: string | null) => {
+      setModalState({
+        type: 'envelope_transfer',
+        initialFromCategoryId,
+        initialToCategoryId,
+      });
+    },
+    [],
+  );
+
+  const openSplitRules = useCallback(() => {
+    setModalState({ type: 'split_rules' });
+  }, []);
+
+  const softDeleteTransfer = useCallback(
+    (transferId: string) => {
+      if (!snapshot || !actorMember) {
+        return;
+      }
+      const res = softDeleteEnvelopeTransfer({
+        householdId: snapshot.household.id,
+        actorMemberId: actorMember.id,
+        transferId,
+      });
+      if (!res.ok) {
+        showToast(res.error.message);
+        return;
+      }
+      bumpDataRevision();
+      void syncEngine.flushOutbox(snapshot.household.id);
+      showToast('Transfer deleted');
+    },
+    [actorMember, bumpDataRevision, showToast, snapshot],
+  );
 
   const openPeriodPicker = useCallback(() => {
     setModalState({ type: 'period_picker' });
@@ -488,6 +573,8 @@ export function useBudgetsDashboard(): UseBudgetsDashboardResult {
   return {
     loadState,
     snapshot,
+    envelopeSnapshot,
+    actorMember,
     error,
     refreshing,
     currentDate,
@@ -506,6 +593,10 @@ export function useBudgetsDashboard(): UseBudgetsDashboardResult {
     openEditForm,
     openCategoryForm,
     closeCategoryForm,
+    openSalarySplit,
+    openEnvelopeTransfer,
+    openSplitRules,
+    softDeleteTransfer,
     closeModal,
     saveBudget,
     deleteBudget,

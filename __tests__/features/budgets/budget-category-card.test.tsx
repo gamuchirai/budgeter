@@ -25,6 +25,7 @@ function makeBudgetItem(overrides: Partial<BudgetCategoryItem> = {}): BudgetCate
       icon: '🛒',
       colorToken: '#34A853',
       isDefault: true,
+      isLoanEnvelope: false,
       sortOrder: 0,
       createdAtMs: 1000,
       updatedAtMs: 1000,

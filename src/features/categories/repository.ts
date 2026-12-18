@@ -107,6 +107,7 @@ export function createCategory(
         icon: input.icon,
         colorToken: input.colorToken,
         isDefault: input.isDefault ?? false,
+        isLoanEnvelope: false,
         sortOrder,
         createdAtMs: nowMs,
         updatedAtMs: nowMs,

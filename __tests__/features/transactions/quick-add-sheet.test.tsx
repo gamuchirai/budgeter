@@ -459,7 +459,7 @@ describe('QuickAddSheet', () => {
   it('opens DatePickerSheet from the date chip, picks a past calendar day, and saves local noon (AC-3)', async () => {
     jest.useFakeTimers().setSystemTime(new Date(2026, 11, 17, 12, 0, 0, 0));
     try {
-      useAppStore.getState().openQuickAdd('create');
+      useAppStore.getState().openQuickAdd('default');
       await render(<QuickAddSheet />);
 
       expect(await screen.findByLabelText('Date Today')).toBeOnTheScreen();

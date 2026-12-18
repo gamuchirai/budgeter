@@ -483,6 +483,8 @@ describe('syncEngine and useSyncStore', () => {
           },
         },
       ],
+      envelope_transfers: [],
+      envelope_split_rules: [],
     };
 
     const gateway = createMockGateway({
@@ -798,7 +800,7 @@ describe('syncEngine and useSyncStore', () => {
       return res;
     });
     await new Promise((resolve) => setTimeout(resolve, 15));
-    expect(events).toEqual(['pull_started', ...Array(8).fill('detached')]);
+    expect(events).toEqual(['pull_started', ...Array(10).fill('detached')]);
 
     releasePull();
     await activePull;
@@ -806,7 +808,7 @@ describe('syncEngine and useSyncStore', () => {
     expect(wipeRes.ok).toBe(true);
     expect(events).toEqual([
       'pull_started',
-      ...Array(8).fill('detached'),
+      ...Array(10).fill('detached'),
       'pull_finished',
       'wiped',
     ]);

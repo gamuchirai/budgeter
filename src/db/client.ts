@@ -91,6 +91,8 @@ export function truncateAllTables(targetDb: HearthDatabase = db): Result<void, S
     targetDb.transaction((tx) => {
       tx.delete(schema.receipts).run();
       tx.delete(schema.transactions).run();
+      tx.delete(schema.envelopeTransfers).run();
+      tx.delete(schema.envelopeSplitRules).run();
       tx.delete(schema.budgets).run();
       tx.delete(schema.loans).run();
       tx.delete(schema.categories).run();

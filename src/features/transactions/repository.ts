@@ -3,15 +3,23 @@ import { z } from 'zod';
 import { db, type HearthDatabase } from '../../db/client';
 import {
   categories,
+  envelopeTransfers,
+  households,
   loans,
   members,
   receipts,
   transactions,
+  type EnvelopeTransferRow,
   type ReceiptRow,
   type TransactionRow,
 } from '../../db/schema';
 import { ok, storageErr, type Result, type StorageError } from '../../lib/result';
 import { generateUuid } from '../../lib/uuid';
+import {
+  computeLedgerAtTimestamp,
+  insertEnvelopeTransferInTx,
+  resolveOrProvisionLoanEnvelopeCategoryId,
+} from '../envelopes/repository';
 import { deleteReceiptFile } from '../receipts/files';
 import { enqueueOutbox, nextMonotonicTimestamp, toStorageFailure } from '../sync/outbox';
 import { stripReceiptLocalFields, transactionDocSchema } from '../sync/schemas';
@@ -168,10 +176,10 @@ export function createTransaction(
       const loanId = input.loanId ?? null;
 
       if (input.type === 'loan_payment') {
-        if (!loanId || categoryId !== null) {
+        if (!loanId) {
           return storageErr(
             'VALIDATION_ERROR',
-            'loan_payment transactions require loanId and null categoryId.',
+            'loan_payment transactions require loanId.',
           );
         }
         const loan = tx
@@ -187,6 +195,23 @@ export function createTransaction(
           .get();
         if (!loan) {
           return storageErr('NOT_FOUND', 'Active loan not found.');
+        }
+        if (categoryId !== null) {
+          const category = tx
+            .select()
+            .from(categories)
+            .where(
+              and(
+                eq(categories.id, categoryId),
+                eq(categories.householdId, input.householdId),
+                eq(categories.kind, 'expense'),
+                isNull(categories.deletedAtMs),
+              ),
+            )
+            .get();
+          if (!category) {
+            return storageErr('NOT_FOUND', 'Active expense envelope not found for loan payment.');
+          }
         }
       } else {
         if (!categoryId || loanId !== null) {
@@ -262,6 +287,260 @@ export function createTransaction(
   }
 }
 
+export type ShortfallCoverOption =
+  | { readonly kind: 'none' }
+  | { readonly kind: 'ready_to_assign' }
+  | { readonly kind: 'category'; readonly sourceCategoryId: string };
+
+export interface CreateTransactionWithShortfallResult {
+  readonly transaction: TransactionRow;
+  readonly transfer: EnvelopeTransferRow | null;
+}
+
+/**
+ * Atomically creates an `expense`, `income`, or `loan_payment` transaction and,
+ * when `shortfallCover` is requested and the target envelope lacks sufficient
+ * balance, creates the covering `envelope_transfers` row in the same SQLite
+ * transaction.
+ */
+export function createTransactionWithShortfallTransfer(
+  rawInput: CreateTransactionInput & { readonly shortfallCover?: ShortfallCoverOption },
+  dbInstance: HearthDatabase = db,
+): Result<CreateTransactionWithShortfallResult, StorageError> {
+  const { shortfallCover = { kind: 'none' }, ...txInput } = rawInput;
+  const parsed = createTransactionInputSchema.safeParse(txInput);
+  if (!parsed.success) {
+    return storageErr(
+      'VALIDATION_ERROR',
+      parsed.error.issues[0]?.message ?? 'Invalid transaction input',
+    );
+  }
+  const input = parsed.data;
+
+  try {
+    return dbInstance.transaction((tx) => {
+      const household = tx
+        .select()
+        .from(households)
+        .where(and(eq(households.id, input.householdId), isNull(households.deletedAtMs)))
+        .get();
+      if (!household) {
+        return storageErr('NOT_FOUND', 'Active household not found.');
+      }
+
+      const actor = tx
+        .select()
+        .from(members)
+        .where(
+          and(
+            eq(members.id, input.actorMemberId),
+            eq(members.householdId, input.householdId),
+            isNull(members.deletedAtMs),
+          ),
+        )
+        .get();
+      if (!actor) {
+        return storageErr('FORBIDDEN', 'Active household membership is required.');
+      }
+
+      const memberId = input.memberId ?? input.actorMemberId;
+      if (memberId !== actor.id) {
+        const assignedMember = tx
+          .select()
+          .from(members)
+          .where(
+            and(
+              eq(members.id, memberId),
+              eq(members.householdId, input.householdId),
+              isNull(members.deletedAtMs),
+            ),
+          )
+          .get();
+        if (!assignedMember) {
+          return storageErr('NOT_FOUND', 'Assigned household member not found.');
+        }
+      }
+
+      let categoryId = input.categoryId ?? null;
+      const loanId = input.loanId ?? null;
+      const nowMs = Date.now();
+
+      if (input.type === 'loan_payment') {
+        if (!loanId) {
+          return storageErr('VALIDATION_ERROR', 'loan_payment transactions require loanId.');
+        }
+        const loan = tx
+          .select()
+          .from(loans)
+          .where(
+            and(
+              eq(loans.id, loanId),
+              eq(loans.householdId, input.householdId),
+              isNull(loans.deletedAtMs),
+            ),
+          )
+          .get();
+        if (!loan) {
+          return storageErr('NOT_FOUND', 'Active loan not found.');
+        }
+        if (categoryId === null) {
+          categoryId = resolveOrProvisionLoanEnvelopeCategoryId(tx, household, nowMs);
+        } else {
+          const category = tx
+            .select()
+            .from(categories)
+            .where(
+              and(
+                eq(categories.id, categoryId),
+                eq(categories.householdId, input.householdId),
+                eq(categories.kind, 'expense'),
+                isNull(categories.deletedAtMs),
+              ),
+            )
+            .get();
+          if (!category) {
+            return storageErr('NOT_FOUND', 'Active expense envelope not found.');
+          }
+        }
+      } else {
+        if (!categoryId || loanId !== null) {
+          return storageErr(
+            'VALIDATION_ERROR',
+            `${input.type} transactions require categoryId and null loanId.`,
+          );
+        }
+        const category = tx
+          .select()
+          .from(categories)
+          .where(
+            and(
+              eq(categories.id, categoryId),
+              eq(categories.householdId, input.householdId),
+              isNull(categories.deletedAtMs),
+            ),
+          )
+          .get();
+        if (!category) {
+          return storageErr('NOT_FOUND', 'Active category not found.');
+        }
+        if (category.kind !== input.type) {
+          return storageErr(
+            'VALIDATION_ERROR',
+            `Category kind '${category.kind}' does not match transaction type '${input.type}'.`,
+          );
+        }
+      }
+
+      let transfer: EnvelopeTransferRow | null = null;
+      if ((input.type === 'expense' || input.type === 'loan_payment') && categoryId !== null) {
+        const ledger = computeLedgerAtTimestamp(tx, household, input.occurredAtMs);
+        const targetEnvelope = ledger.envelopes.find((e) => e.category.id === categoryId);
+        const availableCents = targetEnvelope?.availableCents ?? 0;
+        const shortfallCents = Math.max(0, input.amountCents - availableCents);
+
+        if (shortfallCents > 0) {
+          if (shortfallCover.kind === 'none') {
+            return storageErr(
+              'VALIDATION_ERROR',
+              `Envelope is short by ${shortfallCents} cents. Cover the shortfall before saving.`,
+            );
+          }
+
+          if (shortfallCover.kind === 'ready_to_assign') {
+            if (ledger.readyToAssignCents < shortfallCents) {
+              return storageErr(
+                'VALIDATION_ERROR',
+                'Insufficient Ready to Assign cash to cover this shortfall.',
+              );
+            }
+            transfer = insertEnvelopeTransferInTx(tx, {
+              householdId: input.householdId,
+              memberId: actor.id,
+              fromCategoryId: null,
+              toCategoryId: categoryId,
+              amountCents: shortfallCents,
+              note: `Shortfall cover for ${input.title}`,
+              occurredAtMs: input.occurredAtMs,
+              nowMs,
+            });
+          } else {
+            if (shortfallCover.sourceCategoryId === categoryId) {
+              return storageErr(
+                'VALIDATION_ERROR',
+                'Source envelope must differ from the spending envelope.',
+              );
+            }
+            const sourceEnvelope = ledger.envelopes.find(
+              (e) => e.category.id === shortfallCover.sourceCategoryId,
+            );
+            if (!sourceEnvelope) {
+              return storageErr('NOT_FOUND', 'Cover source envelope not found.');
+            }
+            if (sourceEnvelope.availableCents < shortfallCents) {
+              return storageErr(
+                'VALIDATION_ERROR',
+                `Insufficient balance in ${sourceEnvelope.category.name} to cover shortfall.`,
+              );
+            }
+            transfer = insertEnvelopeTransferInTx(tx, {
+              householdId: input.householdId,
+              memberId: actor.id,
+              fromCategoryId: shortfallCover.sourceCategoryId,
+              toCategoryId: categoryId,
+              amountCents: shortfallCents,
+              note: `Shortfall cover for ${input.title}`,
+              occurredAtMs: input.occurredAtMs,
+              nowMs,
+            });
+          }
+        }
+      }
+
+      const txNowMs = transfer ? nowMs + 1 : nowMs;
+      const row: TransactionRow = {
+        id: generateUuid(),
+        householdId: input.householdId,
+        memberId,
+        createdByMemberId: actor.id,
+        categoryId,
+        loanId,
+        type: input.type,
+        amountCents: input.amountCents,
+        title: input.title,
+        note: input.note ?? null,
+        occurredAtMs: input.occurredAtMs,
+        hasReceipt: false,
+        createdAtMs: txNowMs,
+        updatedAtMs: txNowMs,
+        deletedAtMs: null,
+      };
+
+      const payloadCheck = transactionDocSchema.safeParse(row);
+      if (!payloadCheck.success) {
+        return storageErr(
+          'VALIDATION_ERROR',
+          payloadCheck.error.issues[0]?.message ?? 'Invalid transaction payload',
+        );
+      }
+
+      tx.insert(transactions).values(row).run();
+
+      enqueueOutbox(tx, {
+        entityType: 'transaction',
+        entityId: row.id,
+        householdId: row.householdId,
+        op: 'upsert',
+        payload: payloadCheck.data,
+        clientUpdatedAtMs: txNowMs,
+      });
+
+      return ok({ transaction: row, transfer });
+    });
+  } catch (cause) {
+    return toStorageFailure(cause, 'Failed to create transaction');
+  }
+}
+
 /** Updates an active transaction and enqueues an atomic `sync_outbox` upsert. */
 export function updateTransaction(
   rawInput: UpdateTransactionInput,
@@ -317,10 +596,10 @@ export function updateTransaction(
       const nextLoanId = input.loanId !== undefined ? input.loanId : existing.loanId;
 
       if (nextType === 'loan_payment') {
-        if (!nextLoanId || nextCategoryId !== null) {
+        if (!nextLoanId) {
           return storageErr(
             'VALIDATION_ERROR',
-            'loan_payment transactions require loanId and null categoryId.',
+            'loan_payment transactions require loanId.',
           );
         }
         const loan = tx
@@ -336,6 +615,23 @@ export function updateTransaction(
           .get();
         if (!loan) {
           return storageErr('NOT_FOUND', 'Active loan not found.');
+        }
+        if (nextCategoryId !== null) {
+          const category = tx
+            .select()
+            .from(categories)
+            .where(
+              and(
+                eq(categories.id, nextCategoryId),
+                eq(categories.householdId, input.householdId),
+                eq(categories.kind, 'expense'),
+                isNull(categories.deletedAtMs),
+              ),
+            )
+            .get();
+          if (!category) {
+            return storageErr('NOT_FOUND', 'Active expense envelope not found.');
+          }
         }
       } else {
         if (!nextCategoryId || nextLoanId !== null) {
@@ -366,6 +662,54 @@ export function updateTransaction(
         }
       }
 
+      const nextAmountCents = input.amountCents ?? existing.amountCents;
+      const nextOccurredAtMs = input.occurredAtMs ?? existing.occurredAtMs;
+
+      if (nextType === 'expense' || nextType === 'loan_payment') {
+        const household = tx
+          .select()
+          .from(households)
+          .where(and(eq(households.id, input.householdId), isNull(households.deletedAtMs)))
+          .get();
+        const hasTransfers =
+          tx
+            .select({ id: envelopeTransfers.id })
+            .from(envelopeTransfers)
+            .where(
+              and(
+                eq(envelopeTransfers.householdId, input.householdId),
+                isNull(envelopeTransfers.deletedAtMs),
+              ),
+            )
+            .limit(1)
+            .get() !== undefined;
+
+        if (household && (household.envelopeModeEnabledAtMs !== null || hasTransfers)) {
+          const targetCategoryId =
+            nextType === 'loan_payment'
+              ? (nextCategoryId ?? resolveOrProvisionLoanEnvelopeCategoryId(tx, household))
+              : nextCategoryId;
+          if (targetCategoryId) {
+            const ledger = computeLedgerAtTimestamp(tx, household, nextOccurredAtMs);
+            const envelope = ledger.envelopes.find((e) => e.category.id === targetCategoryId);
+            if (envelope) {
+              const wasSameTarget =
+                (existing.type === 'expense' || existing.type === 'loan_payment') &&
+                (existing.categoryId ?? targetCategoryId) === targetCategoryId;
+              const projectedAvailable = wasSameTarget
+                ? envelope.availableCents + existing.amountCents - nextAmountCents
+                : envelope.availableCents - nextAmountCents;
+              if (projectedAvailable < 0 && projectedAvailable < envelope.availableCents) {
+                return storageErr(
+                  'VALIDATION_ERROR',
+                  `Insufficient balance in ${envelope.category.name} for this update.`,
+                );
+              }
+            }
+          }
+        }
+      }
+
       const updatedAtMs = nextMonotonicTimestamp(existing.updatedAtMs);
       const updated: TransactionRow = {
         ...existing,
@@ -373,10 +717,10 @@ export function updateTransaction(
         type: nextType,
         categoryId: nextCategoryId,
         loanId: nextLoanId,
-        amountCents: input.amountCents ?? existing.amountCents,
+        amountCents: nextAmountCents,
         title: input.title ?? existing.title,
         note: input.note !== undefined ? input.note : existing.note,
-        occurredAtMs: input.occurredAtMs ?? existing.occurredAtMs,
+        occurredAtMs: nextOccurredAtMs,
         updatedAtMs,
       };
 

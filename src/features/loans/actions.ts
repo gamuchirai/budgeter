@@ -2,13 +2,23 @@ import { getApp } from '@react-native-firebase/app';
 import { getAuth } from '@react-native-firebase/auth';
 import { and, asc, eq, isNull } from 'drizzle-orm';
 import { db, type HearthDatabase } from '../../db/client';
-import { members, type LoanRow, type TransactionRow } from '../../db/schema';
+import {
+  households,
+  members,
+  type LoanRow,
+  type TransactionRow,
+} from '../../db/schema';
 import { ok, storageErr, type Result, type StorageError } from '../../lib/result';
 import { useAppStore } from '../../store/app-store';
+import { resolveOrProvisionLoanEnvelopeCategoryId } from '../envelopes/repository';
 import { syncEngine } from '../sync/engine';
 import { toStorageFailure } from '../sync/outbox';
 import { useSyncStore } from '../sync/store';
-import { createTransaction } from '../transactions/repository';
+import {
+  createTransaction,
+  createTransactionWithShortfallTransfer,
+  type ShortfallCoverOption,
+} from '../transactions/repository';
 import { createLoan, softDeleteLoan, updateLoan } from './repository';
 
 function readCurrentFirebaseUid(): string | null {
@@ -84,6 +94,7 @@ export function logLoanPayment(
     readonly isExtraPrincipal: boolean;
     readonly occurredAtMs: number;
     readonly uid?: string | null;
+    readonly shortfallCover?: ShortfallCoverOption;
   },
   dbInstance: HearthDatabase = db,
 ): Result<TransactionRow, StorageError> {
@@ -97,13 +108,55 @@ export function logLoanPayment(
   }
 
   const title = params.isExtraPrincipal ? `${params.loanName} (Extra)` : params.loanName;
+
+  let resolvedCategoryId: string | null = null;
+  try {
+    resolvedCategoryId = dbInstance.transaction((tx) => {
+      const household = tx
+        .select()
+        .from(households)
+        .where(and(eq(households.id, params.householdId), isNull(households.deletedAtMs)))
+        .get();
+      if (!household) {
+        return null;
+      }
+      return resolveOrProvisionLoanEnvelopeCategoryId(tx, household);
+    });
+  } catch (cause) {
+    return toStorageFailure(cause, 'Failed to resolve loan payment envelope');
+  }
+
+  if (params.shortfallCover !== undefined) {
+    const res = createTransactionWithShortfallTransfer(
+      {
+        householdId: params.householdId,
+        actorMemberId: actorRes.value,
+        memberId: params.memberId,
+        type: 'loan_payment',
+        categoryId: resolvedCategoryId,
+        loanId: params.loanId,
+        amountCents: params.amountCents,
+        title,
+        note: null,
+        occurredAtMs: params.occurredAtMs,
+        shortfallCover: params.shortfallCover,
+      },
+      dbInstance,
+    );
+    if (!res.ok) {
+      return res;
+    }
+    notifyLoanMutation(params.householdId, uid);
+    return ok(res.value.transaction);
+  }
+
   const txRes = createTransaction(
     {
       householdId: params.householdId,
       actorMemberId: actorRes.value,
       memberId: params.memberId,
       type: 'loan_payment',
-      categoryId: null,
+      categoryId: resolvedCategoryId,
       loanId: params.loanId,
       amountCents: params.amountCents,
       title,

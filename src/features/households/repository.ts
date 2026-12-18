@@ -3,6 +3,8 @@ import { z } from 'zod';
 import { db, type HearthDatabase } from '../../db/client';
 import {
   budgets,
+  envelopeSplitRules,
+  envelopeTransfers,
   households,
   loans,
   members,
@@ -64,6 +66,18 @@ function hasFinancialHistory(
       .where(and(eq(receipts.householdId, householdId), isNull(receipts.deletedAtMs)))
       .limit(1)
       .get(),
+    executor
+      .select({ id: envelopeTransfers.id })
+      .from(envelopeTransfers)
+      .where(and(eq(envelopeTransfers.householdId, householdId), isNull(envelopeTransfers.deletedAtMs)))
+      .limit(1)
+      .get(),
+    executor
+      .select({ id: envelopeSplitRules.id })
+      .from(envelopeSplitRules)
+      .where(and(eq(envelopeSplitRules.householdId, householdId), isNull(envelopeSplitRules.deletedAtMs)))
+      .limit(1)
+      .get(),
   ];
 
   if (activeFinancialRows.some(Boolean)) {
@@ -76,7 +90,14 @@ function hasFinancialHistory(
     .where(
       and(
         eq(syncOutbox.householdId, householdId),
-        inArray(syncOutbox.entityType, ['transaction', 'budget', 'loan', 'receipt']),
+        inArray(syncOutbox.entityType, [
+          'transaction',
+          'budget',
+          'loan',
+          'receipt',
+          'envelope_transfer',
+          'envelope_split_rule',
+        ]),
         inArray(syncOutbox.status, ['pending', 'in_flight', 'failed']),
       ),
     )

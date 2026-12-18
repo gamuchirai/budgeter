@@ -13,6 +13,11 @@ export interface SafeToSpendCardProps {
   readonly safeToSpendCents: number;
   readonly isOver: boolean;
   readonly progressRatio: number;
+  readonly envelopeSummary?: {
+    readonly readyToAssignCents: number;
+    readonly leftInEnvelopesCents: number;
+    readonly isEnvelopeModeActive: boolean;
+  };
 }
 
 export function SafeToSpendCard({
@@ -23,19 +28,23 @@ export function SafeToSpendCard({
   safeToSpendCents,
   isOver,
   progressRatio,
+  envelopeSummary,
 }: SafeToSpendCardProps) {
   const spentFormatted = formatCurrencyCents(totalOutflowCents, currencyCode);
   const targetFormatted = formatCurrencyCents(budgetTargetCents, currencyCode);
 
-  const primaryAmountLabel =
-    heroBasis === 'none' && totalOutflowCents === 0
+  const isEnvelopeActive = Boolean(envelopeSummary?.isEnvelopeModeActive);
+  const primaryAmountLabel = isEnvelopeActive
+    ? formatCurrencyCents(envelopeSummary!.leftInEnvelopesCents, currencyCode)
+    : heroBasis === 'none' && totalOutflowCents === 0
       ? `${formatCurrencyCents(0, currencyCode)} left`
       : isOver
         ? `${formatCurrencyCents(Math.abs(safeToSpendCents), currencyCode)} over`
         : `${formatCurrencyCents(safeToSpendCents, currencyCode)} left`;
 
-  const subtitleLabel =
-    heroBasis === 'budget'
+  const subtitleLabel = isEnvelopeActive
+    ? `Ready to Assign: ${formatCurrencyCents(envelopeSummary!.readyToAssignCents, currencyCode)}`
+    : heroBasis === 'budget'
       ? `${spentFormatted} spent of ${targetFormatted} budget`
       : heroBasis === 'income'
         ? `${spentFormatted} spent of ${targetFormatted} income`
@@ -47,7 +56,7 @@ export function SafeToSpendCard({
     <HeroGradientCard contentStyle={{ gap: spacing.md }}>
       <View style={{ gap: spacing.xs }}>
         <AppText variant="caption" weight="semibold" tone="inverse" style={{ opacity: 0.9 }}>
-          Safe to Spend
+          {isEnvelopeActive ? 'Left in Envelopes' : 'Safe to Spend'}
         </AppText>
         <AppText
           variant="hero"

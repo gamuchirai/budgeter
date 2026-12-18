@@ -399,13 +399,13 @@ describe('repositories and rollup queries (real SQLite)', () => {
     const dec25Boundary = new Date(2026, 11, 25, 0, 0, 0).getTime();
     const priorMonth = new Date(2026, 9, 28, 10, 0, 0).getTime();
 
-    // Invalid loan_payment with categoryId fails validation.
+    // Invalid loan_payment with non-expense categoryId fails validation.
     const badTx = createTransaction(
       {
         householdId,
         actorMemberId: adminId,
         type: 'loan_payment',
-        categoryId: groceries.value.id,
+        categoryId: salary.value.id,
         loanId: loan.value.id,
         amountCents: 5000,
         title: 'Bad',

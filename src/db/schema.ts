@@ -8,6 +8,8 @@ export const households = sqliteTable('households', {
   budgetResetDay: integer('budget_reset_day').notNull(),
   inviteCode: text('invite_code').notNull(),
   inviteCodeUpdatedAtMs: integer('invite_code_updated_at_ms').notNull(),
+  envelopeModeEnabledAtMs: integer('envelope_mode_enabled_at_ms'),
+  loanEnvelopeCategoryId: text('loan_envelope_category_id'),
   createdAtMs: integer('created_at_ms').notNull(),
   updatedAtMs: integer('updated_at_ms').notNull(),
   deletedAtMs: integer('deleted_at_ms'),
@@ -50,6 +52,7 @@ export const categories = sqliteTable(
     icon: text('icon').notNull(),
     colorToken: text('color_token').notNull(),
     isDefault: integer('is_default', { mode: 'boolean' }).notNull().default(false),
+    isLoanEnvelope: integer('is_loan_envelope', { mode: 'boolean' }).notNull().default(false),
     sortOrder: integer('sort_order').notNull(),
     createdAtMs: integer('created_at_ms').notNull(),
     updatedAtMs: integer('updated_at_ms').notNull(),
@@ -165,7 +168,17 @@ export const syncOutbox = sqliteTable(
   {
     id: text('id').primaryKey(),
     entityType: text('entity_type', {
-      enum: ['household', 'member', 'category', 'budget', 'loan', 'transaction', 'receipt'],
+      enum: [
+        'household',
+        'member',
+        'category',
+        'budget',
+        'loan',
+        'transaction',
+        'receipt',
+        'envelope_transfer',
+        'envelope_split_rule',
+      ],
     }).notNull(),
     entityId: text('entity_id').notNull(),
     householdId: text('household_id').notNull(),
@@ -213,6 +226,45 @@ export const budgetAlertDismissals = sqliteTable('budget_alert_dismissals', {
   updatedAtMs: integer('updated_at_ms').notNull(),
 });
 
+export const envelopeTransfers = sqliteTable(
+  'envelope_transfers',
+  {
+    id: text('id').primaryKey(),
+    householdId: text('household_id').notNull(),
+    memberId: text('member_id').notNull(),
+    fromCategoryId: text('from_category_id'),
+    toCategoryId: text('to_category_id'),
+    amountCents: integer('amount_cents').notNull(),
+    note: text('note'),
+    occurredAtMs: integer('occurred_at_ms').notNull(),
+    createdAtMs: integer('created_at_ms').notNull(),
+    updatedAtMs: integer('updated_at_ms').notNull(),
+    deletedAtMs: integer('deleted_at_ms'),
+  },
+  (table) => [
+    index('idx_envelope_transfers_household_occurred').on(table.householdId, table.occurredAtMs),
+  ],
+);
+
+export const envelopeSplitRules = sqliteTable(
+  'envelope_split_rules',
+  {
+    id: text('id').primaryKey(),
+    householdId: text('household_id').notNull(),
+    categoryId: text('category_id').notNull(),
+    splitBasisPoints: integer('split_basis_points').notNull(),
+    createdAtMs: integer('created_at_ms').notNull(),
+    updatedAtMs: integer('updated_at_ms').notNull(),
+    deletedAtMs: integer('deleted_at_ms'),
+  },
+  (table) => [
+    uniqueIndex('idx_envelope_split_rules_household_category_active')
+      .on(table.householdId, table.categoryId)
+      .where(sql`${table.deletedAtMs} IS NULL`),
+    index('idx_envelope_split_rules_household_id').on(table.householdId),
+  ],
+);
+
 export type HouseholdRow = typeof households.$inferSelect;
 export type NewHouseholdRow = typeof households.$inferInsert;
 export type MemberRow = typeof members.$inferSelect;
@@ -235,3 +287,7 @@ export type AuthSessionStateRow = typeof authSessionState.$inferSelect;
 export type NewAuthSessionStateRow = typeof authSessionState.$inferInsert;
 export type BudgetAlertDismissalRow = typeof budgetAlertDismissals.$inferSelect;
 export type NewBudgetAlertDismissalRow = typeof budgetAlertDismissals.$inferInsert;
+export type EnvelopeTransferRow = typeof envelopeTransfers.$inferSelect;
+export type NewEnvelopeTransferRow = typeof envelopeTransfers.$inferInsert;
+export type EnvelopeSplitRuleRow = typeof envelopeSplitRules.$inferSelect;
+export type NewEnvelopeSplitRuleRow = typeof envelopeSplitRules.$inferInsert;

@@ -67,6 +67,8 @@ function makeSnapshot(overrides: Partial<LoansDashboardSnapshot> = {}): LoansDas
       budgetResetDay: 1,
       inviteCode: 'ABC123',
       inviteCodeUpdatedAtMs: 1000,
+      envelopeModeEnabledAtMs: null,
+      loanEnvelopeCategoryId: null,
       createdAtMs: 1000,
       updatedAtMs: 1000,
       deletedAtMs: null,

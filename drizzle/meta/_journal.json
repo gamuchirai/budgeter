@@ -22,6 +22,13 @@
       "when": 1796655916522,
       "tag": "0002_striped_namor",
       "breakpoints": true
+    },
+    {
+      "idx": 3,
+      "version": "6",
+      "when": 1797568959085,
+      "tag": "0003_rapid_carlie_cooper",
+      "breakpoints": true
     }
   ]
 }

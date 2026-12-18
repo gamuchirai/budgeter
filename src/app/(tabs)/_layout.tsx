@@ -2,6 +2,7 @@ import { Tabs } from 'expo-router';
 import { useCallback } from 'react';
 
 import { HearthTabBar, type BottomTabBarProps } from '@/components/navigation/HearthTabBar';
+import { GlobalSalarySplitSheet } from '@/features/envelopes/components/GlobalSalarySplitSheet';
 import { QuickAddSheet } from '@/features/transactions/components/QuickAddSheet';
 import { TransactionDetailSheet } from '@/features/transactions/components/TransactionDetailSheet';
 import { createLogger } from '@/lib/logger';
@@ -36,6 +37,7 @@ export default function TabsLayout() {
         <Tabs.Screen name="activity" options={{ title: 'Activity' }} />
       </Tabs>
       <QuickAddSheet />
+      <GlobalSalarySplitSheet />
       <TransactionDetailSheet />
     </>
   );

@@ -5,6 +5,12 @@ import type { ReceiptLineItemDto } from '../../types/receipt';
 export const MAX_RECEIPT_LINE_ITEMS_BYTES = 32768;
 
 const uuidSchema = z.string().regex(UUID_V4_REGEX, 'Expected UUIDv4');
+const categoryIdSchema = z
+  .string()
+  .regex(
+    /^(?:[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}|[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}_loan_envelope)$/i,
+    'Expected UUIDv4 or deterministic loan envelope ID',
+  );
 const monthKeySchema = z.string().regex(/^\d{4}-(0[1-9]|1[0-2])$/, 'Expected YYYY-MM');
 const currencyCodeSchema = z.string().regex(/^[A-Z]{3}$/, 'Expected 3 uppercase ISO letters');
 const hexColorSchema = z.string().regex(/^#[0-9A-Fa-f]{6}$/, 'Expected #RRGGBB');
@@ -47,6 +53,8 @@ export const householdDocSchema = z.object({
   budgetResetDay: z.number().int().min(1).max(31),
   inviteCode: z.string().length(6),
   inviteCodeUpdatedAtMs: z.number().int().nonnegative(),
+  envelopeModeEnabledAtMs: z.number().int().nonnegative().nullable().optional().default(null),
+  loanEnvelopeCategoryId: categoryIdSchema.nullable().optional().default(null),
   createdAtMs: z.number().int().nonnegative(),
   updatedAtMs: z.number().int().nonnegative(),
   deletedAtMs: z.number().int().nonnegative().nullable(),
@@ -57,6 +65,8 @@ export const householdClientUpdatePayloadSchema = z
     name: z.string().min(1).max(60).optional(),
     baseCurrency: currencyCodeSchema.optional(),
     budgetResetDay: z.number().int().min(1).max(31).optional(),
+    envelopeModeEnabledAtMs: z.number().int().nonnegative().nullable().optional(),
+    loanEnvelopeCategoryId: categoryIdSchema.nullable().optional(),
     updatedAtMs: z.number().int().nonnegative(),
     deletedAtMs: z.number().int().nonnegative().nullable(),
   })
@@ -87,13 +97,14 @@ export const memberClientUpdatePayloadSchema = z
   .strict();
 
 export const categoryDocSchema = z.object({
-  id: uuidSchema,
+  id: categoryIdSchema,
   householdId: uuidSchema,
   name: z.string().min(1).max(40),
   kind: z.enum(['expense', 'income']),
   icon: z.string().min(1),
   colorToken: z.string().min(1),
   isDefault: z.boolean(),
+  isLoanEnvelope: z.boolean().optional().default(false),
   sortOrder: z.number().int(),
   createdAtMs: z.number().int().nonnegative(),
   updatedAtMs: z.number().int().nonnegative(),
@@ -104,7 +115,7 @@ export const budgetDocSchema = z
   .object({
     id: z.string().min(1),
     householdId: uuidSchema,
-    categoryId: uuidSchema,
+    categoryId: categoryIdSchema,
     monthKey: monthKeySchema,
     limitCents: z.number().int().positive(),
     createdAtMs: z.number().int().nonnegative(),
@@ -137,7 +148,7 @@ export const transactionDocSchema = z
     householdId: uuidSchema,
     memberId: uuidSchema,
     createdByMemberId: uuidSchema,
-    categoryId: uuidSchema.nullable(),
+    categoryId: categoryIdSchema.nullable(),
     loanId: uuidSchema.nullable(),
     type: z.enum(['expense', 'income', 'loan_payment']),
     amountCents: z.number().int().positive(),
@@ -152,10 +163,10 @@ export const transactionDocSchema = z
   .refine(
     (val) =>
       val.type === 'loan_payment'
-        ? val.loanId !== null && val.categoryId === null
+        ? val.loanId !== null
         : val.categoryId !== null && val.loanId === null,
     {
-      message: 'loan_payment requires loanId (and null categoryId); expense/income require categoryId (and null loanId)',
+      message: 'loan_payment requires loanId; expense/income require categoryId (and null loanId)',
     },
   );
 
@@ -179,6 +190,41 @@ export const syncedReceiptDocSchema = z
     message: 'Synced receipt payloads must not include localImageUri or ocrRawText',
   });
 
+export const envelopeTransferDocSchema = z
+  .object({
+    id: uuidSchema,
+    householdId: uuidSchema,
+    memberId: uuidSchema,
+    fromCategoryId: categoryIdSchema.nullable(),
+    toCategoryId: categoryIdSchema.nullable(),
+    amountCents: z.number().int().min(1).max(999_999_999),
+    note: z.string().max(1000).nullable(),
+    occurredAtMs: z.number().int(),
+    createdAtMs: z.number().int().nonnegative(),
+    updatedAtMs: z.number().int().nonnegative(),
+    deletedAtMs: z.number().int().nonnegative().nullable(),
+  })
+  .refine((val) => val.fromCategoryId !== null || val.toCategoryId !== null, {
+    message: 'envelope_transfer requires at least one of fromCategoryId or toCategoryId',
+  })
+  .refine((val) => val.fromCategoryId !== val.toCategoryId, {
+    message: 'envelope_transfer fromCategoryId and toCategoryId must differ',
+  });
+
+export const envelopeSplitRuleDocSchema = z
+  .object({
+    id: z.string().min(1),
+    householdId: uuidSchema,
+    categoryId: categoryIdSchema,
+    splitBasisPoints: z.number().int().min(0).max(10000),
+    createdAtMs: z.number().int().nonnegative(),
+    updatedAtMs: z.number().int().nonnegative(),
+    deletedAtMs: z.number().int().nonnegative().nullable(),
+  })
+  .refine((val) => val.id === `${val.householdId}_${val.categoryId}`, {
+    message: 'envelope_split_rule id must equal ${householdId}_${categoryId}',
+  });
+
 export type EntityType =
   | 'household'
   | 'member'
@@ -186,7 +232,9 @@ export type EntityType =
   | 'budget'
   | 'loan'
   | 'transaction'
-  | 'receipt';
+  | 'receipt'
+  | 'envelope_transfer'
+  | 'envelope_split_rule';
 
 export type SyncedHouseholdPayload = z.infer<typeof householdClientUpdatePayloadSchema>;
 export type SyncedMemberPayload = z.infer<typeof memberClientUpdatePayloadSchema>;
@@ -195,6 +243,8 @@ export type SyncedBudgetDoc = z.infer<typeof budgetDocSchema>;
 export type SyncedLoanDoc = z.infer<typeof loanDocSchema>;
 export type SyncedTransactionDoc = z.infer<typeof transactionDocSchema>;
 export type SyncedReceiptDoc = z.infer<typeof syncedReceiptDocSchema>;
+export type SyncedEnvelopeTransferDoc = z.infer<typeof envelopeTransferDocSchema>;
+export type SyncedEnvelopeSplitRuleDoc = z.infer<typeof envelopeSplitRuleDocSchema>;
 
 /**
  * Strips local-only fields (`localImageUri`, `ocrRawText`) and builds a

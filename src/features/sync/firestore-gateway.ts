@@ -21,7 +21,9 @@ export type SyncCollectionName =
   | 'budgets'
   | 'loans'
   | 'transactions'
-  | 'receipts';
+  | 'receipts'
+  | 'envelope_transfers'
+  | 'envelope_split_rules';
 
 export interface RemoteBatchOperation {
   readonly entityType: EntityType;
@@ -90,6 +92,10 @@ function docPathForOperation(op: RemoteBatchOperation): string {
       return `households/${op.householdId}/transactions/${op.entityId}`;
     case 'receipt':
       return `households/${op.householdId}/receipts/${op.entityId}`;
+    case 'envelope_transfer':
+      return `households/${op.householdId}/envelope_transfers/${op.entityId}`;
+    case 'envelope_split_rule':
+      return `households/${op.householdId}/envelope_split_rules/${op.entityId}`;
   }
 }
 

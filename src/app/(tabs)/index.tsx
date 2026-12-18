@@ -228,6 +228,7 @@ export default function HomeDashboardScreen() {
           safeToSpendCents={snapshot.safeToSpendCents}
           isOver={snapshot.isOver}
           progressRatio={snapshot.progressRatio}
+          envelopeSummary={snapshot.envelopeSummary}
         />
 
         <SummaryPills

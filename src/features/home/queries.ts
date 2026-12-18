@@ -24,6 +24,7 @@ import {
 } from '../../lib/period';
 import { ok, storageErr, type Result, type StorageError } from '../../lib/result';
 import { colors } from '../../theme/tokens';
+import { getEnvelopeSnapshot } from '../envelopes/queries';
 import { toStorageFailure } from '../sync/outbox';
 
 export type HeroBasis = 'budget' | 'income' | 'none';
@@ -68,6 +69,11 @@ export interface HomeDashboardSnapshot {
   readonly progressRatio: number;
   readonly loanReminder: HomeLoanReminder | null;
   readonly recentTransactions: readonly HomeRecentTransaction[];
+  readonly envelopeSummary?: {
+    readonly readyToAssignCents: number;
+    readonly leftInEnvelopesCents: number;
+    readonly isEnvelopeModeActive: boolean;
+  };
 }
 
 export interface HomeDashboardQueryInput {
@@ -418,6 +424,31 @@ export function getHomeDashboardSnapshot(
       };
     });
 
+    const envelopeRes = getEnvelopeSnapshot(
+      {
+        householdId: household.id,
+        currentDate: input.currentDate,
+        selectedOffset: clampedOffset,
+      },
+      dbInstance,
+    );
+    const envelopeSummary = envelopeRes.ok
+      ? {
+          readyToAssignCents: envelopeRes.value.readyToAssignCents,
+          leftInEnvelopesCents: envelopeRes.value.leftInEnvelopesCents,
+          isEnvelopeModeActive:
+            household.envelopeModeEnabledAtMs !== null ||
+            envelopeRes.value.readyToAssignCents > 0 ||
+            envelopeRes.value.envelopes.some(
+              (e) =>
+                e.fundedCents > 0 ||
+                e.carriedOverCents !== 0 ||
+                e.transfersInCents > 0 ||
+                e.transfersOutCents > 0,
+            ),
+        }
+      : undefined;
+
     return ok({
       household,
       members: activeMembers,
@@ -433,6 +464,7 @@ export function getHomeDashboardSnapshot(
       progressRatio,
       loanReminder,
       recentTransactions,
+      envelopeSummary,
     });
   } catch (cause) {
     return toStorageFailure(cause, 'Failed to load home dashboard snapshot');

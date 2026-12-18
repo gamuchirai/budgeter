@@ -4,6 +4,8 @@ import { db, registerWipeFence, truncateAllTables, type HearthDatabase } from '.
 import {
   budgets,
   categories,
+  envelopeSplitRules,
+  envelopeTransfers,
   households,
   loans,
   members,
@@ -25,6 +27,8 @@ import {
 import {
   budgetDocSchema,
   categoryDocSchema,
+  envelopeSplitRuleDocSchema,
+  envelopeTransferDocSchema,
   extractServerUpdatedAtMs,
   householdClientUpdatePayloadSchema,
   householdDocSchema,
@@ -61,6 +65,8 @@ export const SYNC_COLLECTIONS_ORDER: readonly SyncCollectionName[] = [
   'loans',
   'transactions',
   'receipts',
+  'envelope_transfers',
+  'envelope_split_rules',
 ];
 
 const ENTITY_FLUSH_PRIORITY: Record<EntityType, number> = {
@@ -71,6 +77,8 @@ const ENTITY_FLUSH_PRIORITY: Record<EntityType, number> = {
   loan: 4,
   transaction: 5,
   receipt: 6,
+  envelope_transfer: 7,
+  envelope_split_rule: 8,
 };
 
 type ClassifiedRemoteError = 'unauthenticated' | 'non_retryable' | 'offline' | 'transient';
@@ -180,6 +188,26 @@ function extractParentKeys(
       }
       return keys;
     }
+    case 'envelope_transfer': {
+      const keys = [entityKey('household', householdId)];
+      if (typeof payload.memberId === 'string') {
+        keys.push(entityKey('member', payload.memberId));
+      }
+      if (typeof payload.fromCategoryId === 'string') {
+        keys.push(entityKey('category', payload.fromCategoryId));
+      }
+      if (typeof payload.toCategoryId === 'string') {
+        keys.push(entityKey('category', payload.toCategoryId));
+      }
+      return keys;
+    }
+    case 'envelope_split_rule': {
+      const keys = [entityKey('household', householdId)];
+      if (typeof payload.categoryId === 'string') {
+        keys.push(entityKey('category', payload.categoryId));
+      }
+      return keys;
+    }
   }
 }
 
@@ -220,6 +248,14 @@ function buildOperationForOutboxRow(row: SyncOutboxRow): {
     }
     case 'receipt': {
       data = stripReceiptLocalFields(syncedReceiptDocSchema.parse(parsedJson));
+      break;
+    }
+    case 'envelope_transfer': {
+      data = envelopeTransferDocSchema.parse(parsedJson);
+      break;
+    }
+    case 'envelope_split_rule': {
+      data = envelopeSplitRuleDocSchema.parse(parsedJson);
       break;
     }
   }
@@ -405,6 +441,8 @@ export function createSyncEngine(deps: SyncEngineDependencies = {}): SyncEngine 
             budgetResetDay: remote.budgetResetDay,
             inviteCode: remote.inviteCode,
             inviteCodeUpdatedAtMs: remote.inviteCodeUpdatedAtMs,
+            envelopeModeEnabledAtMs: remote.envelopeModeEnabledAtMs,
+            loanEnvelopeCategoryId: remote.loanEnvelopeCategoryId,
             updatedAtMs: remote.updatedAtMs,
             deletedAtMs: remote.deletedAtMs,
           })
@@ -508,6 +546,7 @@ export function createSyncEngine(deps: SyncEngineDependencies = {}): SyncEngine 
                 icon: remote.icon,
                 colorToken: remote.colorToken,
                 isDefault: remote.isDefault,
+                isLoanEnvelope: remote.isLoanEnvelope,
                 sortOrder: remote.sortOrder,
                 updatedAtMs: remote.updatedAtMs,
                 deletedAtMs: remote.deletedAtMs,
@@ -821,6 +860,112 @@ export function createSyncEngine(deps: SyncEngineDependencies = {}): SyncEngine 
                     ),
                   )
                   .run();
+              }
+            }
+          }
+        } else if (collectionName === 'envelope_transfers') {
+          const parsed = envelopeTransferDocSchema.safeParse(rawWithId);
+          if (!parsed.success) {
+            throw new RemoteValidationError(
+              `Invalid remote envelope_transfer document: ${parsed.error.issues[0]?.message ?? 'schema mismatch'}`,
+            );
+          }
+          const remote = parsed.data;
+          const local = tx
+            .select()
+            .from(envelopeTransfers)
+            .where(eq(envelopeTransfers.id, remote.id))
+            .get();
+          if (!local) {
+            tx.insert(envelopeTransfers).values(remote).run();
+          } else if (remote.updatedAtMs > local.updatedAtMs) {
+            tx.update(envelopeTransfers)
+              .set({
+                memberId: remote.memberId,
+                fromCategoryId: remote.fromCategoryId,
+                toCategoryId: remote.toCategoryId,
+                amountCents: remote.amountCents,
+                note: remote.note,
+                occurredAtMs: remote.occurredAtMs,
+                updatedAtMs: remote.updatedAtMs,
+                deletedAtMs: remote.deletedAtMs,
+              })
+              .where(eq(envelopeTransfers.id, remote.id))
+              .run();
+            tx.delete(syncOutbox)
+              .where(
+                and(
+                  eq(syncOutbox.entityType, 'envelope_transfer'),
+                  eq(syncOutbox.entityId, remote.id),
+                  lte(syncOutbox.clientUpdatedAtMs, remote.updatedAtMs),
+                ),
+              )
+              .run();
+          }
+        } else if (collectionName === 'envelope_split_rules') {
+          const parsed = envelopeSplitRuleDocSchema.safeParse(rawWithId);
+          if (!parsed.success) {
+            throw new RemoteValidationError(
+              `Invalid remote envelope_split_rule document: ${parsed.error.issues[0]?.message ?? 'schema mismatch'}`,
+            );
+          }
+          const remote = parsed.data;
+          const local = tx
+            .select()
+            .from(envelopeSplitRules)
+            .where(eq(envelopeSplitRules.id, remote.id))
+            .get();
+          if (!local) {
+            tx.insert(envelopeSplitRules).values(remote).run();
+          } else {
+            const minCreatedAtMs = Math.min(local.createdAtMs, remote.createdAtMs);
+            if (remote.updatedAtMs > local.updatedAtMs) {
+              tx.update(envelopeSplitRules)
+                .set({
+                  splitBasisPoints: remote.splitBasisPoints,
+                  createdAtMs: minCreatedAtMs,
+                  updatedAtMs: remote.updatedAtMs,
+                  deletedAtMs: remote.deletedAtMs,
+                })
+                .where(eq(envelopeSplitRules.id, remote.id))
+                .run();
+              tx.delete(syncOutbox)
+                .where(
+                  and(
+                    eq(syncOutbox.entityType, 'envelope_split_rule'),
+                    eq(syncOutbox.entityId, remote.id),
+                    lte(syncOutbox.clientUpdatedAtMs, remote.updatedAtMs),
+                  ),
+                )
+                .run();
+            } else if (minCreatedAtMs < local.createdAtMs) {
+              tx.update(envelopeSplitRules)
+                .set({ createdAtMs: minCreatedAtMs })
+                .where(eq(envelopeSplitRules.id, remote.id))
+                .run();
+              const outboxRows = tx
+                .select()
+                .from(syncOutbox)
+                .where(
+                  and(
+                    eq(syncOutbox.entityType, 'envelope_split_rule'),
+                    eq(syncOutbox.entityId, remote.id),
+                  ),
+                )
+                .all();
+              for (const outboxRow of outboxRows) {
+                try {
+                  const payload = JSON.parse(outboxRow.payloadJson) as Record<string, unknown>;
+                  if (typeof payload.createdAtMs === 'number' && payload.createdAtMs > minCreatedAtMs) {
+                    payload.createdAtMs = minCreatedAtMs;
+                    tx.update(syncOutbox)
+                      .set({ payloadJson: JSON.stringify(payload) })
+                      .where(eq(syncOutbox.id, outboxRow.id))
+                      .run();
+                  }
+                } catch {
+                  // Ignore malformed outbox payloads
+                }
               }
             }
           }
