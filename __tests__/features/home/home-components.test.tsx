@@ -3,7 +3,11 @@ import { fireEvent, render, screen } from '@testing-library/react-native';
 import { StyleSheet } from 'react-native';
 
 import { type MemberRow } from '../../../src/db/schema';
-import { getTimeOfDayGreeting, HomeHeader } from '../../../src/features/home/components/HomeHeader';
+import {
+  formatGreetingDisplayName,
+  getTimeOfDayGreeting,
+  HomeHeader,
+} from '../../../src/features/home/components/HomeHeader';
 import { RecentTransactionsCard } from '../../../src/features/home/components/RecentTransactionsCard';
 import { SafeToSpendCard } from '../../../src/features/home/components/SafeToSpendCard';
 import { type HomeRecentTransaction } from '../../../src/features/home/queries';
@@ -55,7 +59,8 @@ describe('HomeHeader', () => {
       />,
     );
 
-    expect(screen.getByTestId('home-greeting-text')).toHaveTextContent(/Alex$/);
+    expect(screen.getByTestId('home-greeting-text')).toHaveTextContent(/^Good (Morning|Afternoon|Evening)$/);
+    expect(screen.getByTestId('home-greeting-name')).toHaveTextContent('Alex');
     expect(screen.getByTestId('home-alerts-button-dot')).toBeOnTheScreen();
 
     await fireEvent.press(screen.getByTestId('home-menu-button'));
@@ -76,11 +81,32 @@ describe('HomeHeader', () => {
       />,
     );
 
-    expect(screen.getByTestId('home-greeting-text')).toHaveTextContent(/there$/);
+    expect(screen.getByTestId('home-greeting-name')).toHaveTextContent('there');
     expect(screen.queryByTestId('home-alerts-button-dot')).toBeNull();
     expect(getTimeOfDayGreeting(8)).toBe('Good Morning');
     expect(getTimeOfDayGreeting(14)).toBe('Good Afternoon');
     expect(getTimeOfDayGreeting(21)).toBe('Good Evening');
+    expect(formatGreetingDisplayName('Gamuchirai Tanaka Moyo', true)).toBe('Gamuchirai T. Moyo');
+    expect(formatGreetingDisplayName('Gamuchirai Moyo', true)).toBe('G. Moyo');
+  });
+
+  it('shortens long multi-part names to first name, middle initial, and surname', async () => {
+    useAuthStore.setState({ uid: 'u1', memberId: 'm1' });
+    await render(
+      <HomeHeader
+        members={[
+          {
+            ...baseMember,
+            displayName: 'Gamuchirai Tanaka Mupfumi',
+          },
+        ]}
+        hasAlerts={false}
+        onPressFamilyHub={jest.fn()}
+        onPressAlerts={jest.fn()}
+      />,
+    );
+
+    expect(screen.getByTestId('home-greeting-name')).toHaveTextContent('Gamuchirai T. Mupfumi');
   });
 });
 
