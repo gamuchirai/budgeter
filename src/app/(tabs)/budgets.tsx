@@ -1,7 +1,18 @@
-import { Pressable, RefreshControl, View } from 'react-native';
+import { useRouter, type Href } from 'expo-router';
+import { useState } from 'react';
+import { Modal, Pressable, RefreshControl, View } from 'react-native';
 
 import { useTabBarClearance } from '@/components/navigation/HearthTabBar';
-import { AppText, Button, Card, Icon, PeriodPickerSheet, Screen } from '@/components/ui';
+import {
+  AppText,
+  Button,
+  Card,
+  Icon,
+  IconButton,
+  PeriodPickerSheet,
+  Screen,
+  ScreenHeader,
+} from '@/components/ui';
 import { BudgetAlertBanner } from '@/features/budgets/components/BudgetAlertBanner';
 import { BudgetDetailSheet } from '@/features/budgets/components/BudgetDetailSheet';
 import { CategoryFormModal } from '@/features/budgets/components/CategoryFormModal';
@@ -13,7 +24,7 @@ import { SalarySplitSheet } from '@/features/envelopes/components/SalarySplitShe
 import { SplitRulesSheet } from '@/features/envelopes/components/SplitRulesSheet';
 import { formatCurrencyCents } from '@/lib/currency';
 import { useTrackTabFocusPerf } from '@/lib/interaction-perf';
-import { colors, radii, spacing } from '@/theme/tokens';
+import { colors, radii, shadows, spacing } from '@/theme/tokens';
 
 /**
  * Live `Envelopes` tab screen backed by `getEnvelopeSnapshot`,
@@ -21,7 +32,9 @@ import { colors, radii, spacing } from '@/theme/tokens';
  */
 export default function BudgetsScreen() {
   useTrackTabFocusPerf('budgets');
+  const router = useRouter();
   const tabBarClearance = useTabBarClearance();
+  const [isOverflowOpen, setIsOverflowOpen] = useState(false);
   const {
     loadState,
     envelopeSnapshot,
@@ -129,67 +142,21 @@ export default function BudgetsScreen() {
         ),
       }}
     >
-      <View
-        style={{
-          paddingTop: spacing.sm,
-          flexDirection: 'row',
-          alignItems: 'center',
-          justifyContent: 'space-between',
-          gap: spacing.sm,
-          flexWrap: 'wrap',
-          minHeight: spacing.screenHeaderMinHeight,
+      <ScreenHeader
+        title="Envelopes"
+        left={{
+          icon: 'menu',
+          onPress: () => router.push('/family-hub' as Href),
+          accessibilityLabel: 'Open Family Hub',
+          testID: 'envelopes-menu-button',
         }}
-      >
-        <View style={{ flex: 1, minWidth: 0, gap: spacing.xs }}>
-          <AppText variant="title">Envelopes</AppText>
-          <Pressable
-            onPress={openPeriodPicker}
-            accessibilityRole="button"
-            accessibilityLabel={`Select billing period, currently ${envelopeSnapshot.selectedPeriod.label}`}
-            style={{
-              alignSelf: 'flex-start',
-              minHeight: spacing.minTouch,
-              paddingHorizontal: spacing.md,
-              borderRadius: radii.full,
-              backgroundColor: colors.bgCard,
-              borderWidth: 1,
-              borderColor: colors.borderSubtle,
-              flexDirection: 'row',
-              alignItems: 'center',
-              gap: spacing.xs,
-            }}
-          >
-            <AppText variant="meta" weight="semibold" numberOfLines={1}>
-              {envelopeSnapshot.household.budgetResetDay > 1
-                ? `${envelopeSnapshot.selectedPeriod.label} · ${envelopeSnapshot.selectedPeriod.rangeLabel}`
-                : envelopeSnapshot.selectedPeriod.label}
-            </AppText>
-            <Icon name="chevronDown" size={16} color={colors.textSecondary} />
-          </Pressable>
-        </View>
-
-        <Pressable
-          onPress={openCategoryForm}
-          accessibilityRole="button"
-          accessibilityLabel="New Envelope"
-          style={{
-            minHeight: spacing.minTouch,
-            minWidth: spacing.minTouch,
-            paddingHorizontal: spacing.md,
-            borderRadius: radii.full,
-            backgroundColor: colors.brand,
-            flexDirection: 'row',
-            alignItems: 'center',
-            justifyContent: 'center',
-            gap: spacing.xs,
-          }}
-        >
-          <Icon name="plus" size={16} color={colors.textInverse} />
-          <AppText variant="caption" weight="bold" tone="inverse">
-            + New Envelope
-          </AppText>
-        </Pressable>
-      </View>
+        right={{
+          icon: 'moreVertical',
+          onPress: () => setIsOverflowOpen(true),
+          accessibilityLabel: 'Envelope options',
+          testID: 'envelopes-overflow-button',
+        }}
+      />
 
       {alertBanner ? (
         <BudgetAlertBanner banner={alertBanner} onDismiss={dismissAlertBanner} />
@@ -207,8 +174,35 @@ export default function BudgetsScreen() {
         currencyCode={envelopeSnapshot.household.baseCurrency}
         onPressSplitSalary={openSalarySplit}
         onPressTransfer={() => openEnvelopeTransfer(undefined, undefined)}
-        onPressSplitRules={openSplitRules}
       />
+
+      <View
+        style={{
+          flexDirection: 'row',
+          alignItems: 'center',
+          justifyContent: 'space-between',
+          gap: spacing.sm,
+        }}
+      >
+        <AppText variant="sectionHeading">Envelopes</AppText>
+        <Pressable
+          onPress={openCategoryForm}
+          accessibilityRole="button"
+          accessibilityLabel="New Envelope"
+          testID="envelopes-new-button"
+          style={{
+            minHeight: spacing.minTouch,
+            minWidth: spacing.minTouch,
+            paddingHorizontal: spacing.sm,
+            justifyContent: 'center',
+            alignItems: 'flex-end',
+          }}
+        >
+          <AppText variant="meta" weight="semibold" tone="brand">
+            + New Envelope
+          </AppText>
+        </Pressable>
+      </View>
 
       {envelopeSnapshot.envelopes.length === 0 ? (
         <Card style={{ gap: spacing.md }}>
@@ -340,6 +334,129 @@ export default function BudgetsScreen() {
         }}
         onClose={closeModal}
       />
+
+      <Modal
+        visible={isOverflowOpen}
+        transparent
+        animationType="fade"
+        onRequestClose={() => setIsOverflowOpen(false)}
+      >
+        <View
+          style={{
+            flex: 1,
+            backgroundColor: colors.scrim,
+            justifyContent: 'center',
+            padding: spacing.lg,
+          }}
+        >
+          <Pressable
+            accessibilityLabel="Close envelope options"
+            onPress={() => setIsOverflowOpen(false)}
+            style={{ position: 'absolute', top: 0, right: 0, bottom: 0, left: 0 }}
+          />
+          <Card
+            testID="envelopes-overflow-menu"
+            style={{
+              backgroundColor: colors.bgCard,
+              borderRadius: radii.card,
+              padding: spacing.lg,
+              gap: spacing.sm,
+              boxShadow: shadows.sheet,
+            }}
+          >
+            <View
+              style={{
+                flexDirection: 'row',
+                alignItems: 'center',
+                justifyContent: 'space-between',
+                marginBottom: spacing.xs,
+              }}
+            >
+              <AppText variant="sectionHeading">Envelope Options</AppText>
+              <IconButton
+                icon="close"
+                variant="ghost"
+                accessibilityLabel="Close envelope options"
+                onPress={() => setIsOverflowOpen(false)}
+              />
+            </View>
+
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel={`Period Picker, ${envelopeSnapshot.selectedPeriod.label}`}
+              testID="envelopes-menu-period-picker"
+              onPress={() => {
+                setIsOverflowOpen(false);
+                openPeriodPicker();
+              }}
+              style={{
+                minHeight: spacing.minTouch,
+                paddingHorizontal: spacing.md,
+                paddingVertical: spacing.sm,
+                borderRadius: radii.pillCard,
+                borderWidth: 1,
+                borderColor: colors.borderSubtle,
+                backgroundColor: colors.bgCanvas,
+                flexDirection: 'row',
+                alignItems: 'center',
+                justifyContent: 'space-between',
+                gap: spacing.md,
+              }}
+            >
+              <View style={{ flexDirection: 'row', alignItems: 'center', gap: spacing.sm, flex: 1, minWidth: 0 }}>
+                <Icon name="calendar" size={20} color={colors.brand} />
+                <View style={{ flex: 1, minWidth: 0 }}>
+                  <AppText variant="body" weight="semibold" numberOfLines={1}>
+                    Period Picker
+                  </AppText>
+                  <AppText variant="caption" tone="secondary" numberOfLines={1}>
+                    {envelopeSnapshot.household.budgetResetDay > 1
+                      ? `${envelopeSnapshot.selectedPeriod.label} · ${envelopeSnapshot.selectedPeriod.rangeLabel}`
+                      : envelopeSnapshot.selectedPeriod.label}
+                  </AppText>
+                </View>
+              </View>
+              <Icon name="chevronRight" size={18} color={colors.textSecondary} />
+            </Pressable>
+
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="Split Rules"
+              testID="envelopes-menu-split-rules"
+              onPress={() => {
+                setIsOverflowOpen(false);
+                openSplitRules();
+              }}
+              style={{
+                minHeight: spacing.minTouch,
+                paddingHorizontal: spacing.md,
+                paddingVertical: spacing.sm,
+                borderRadius: radii.pillCard,
+                borderWidth: 1,
+                borderColor: colors.borderSubtle,
+                backgroundColor: colors.bgCanvas,
+                flexDirection: 'row',
+                alignItems: 'center',
+                justifyContent: 'space-between',
+                gap: spacing.md,
+              }}
+            >
+              <View style={{ flexDirection: 'row', alignItems: 'center', gap: spacing.sm, flex: 1, minWidth: 0 }}>
+                <Icon name="slidersHorizontal" size={20} color={colors.brand} />
+                <View style={{ flex: 1, minWidth: 0 }}>
+                  <AppText variant="body" weight="semibold" numberOfLines={1}>
+                    Split Rules
+                  </AppText>
+                  <AppText variant="caption" tone="secondary" numberOfLines={1}>
+                    Configure default salary split percentages
+                  </AppText>
+                </View>
+              </View>
+              <Icon name="chevronRight" size={18} color={colors.textSecondary} />
+            </Pressable>
+          </Card>
+        </View>
+      </Modal>
     </Screen>
   );
 }

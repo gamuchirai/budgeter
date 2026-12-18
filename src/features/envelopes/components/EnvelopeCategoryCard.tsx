@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { Pressable, View } from 'react-native';
 
-import { AppText, Badge, Card, ProgressBar } from '@/components/ui';
+import { AppText, Badge, Card, IconBadge, ProgressBar } from '@/components/ui';
 import { type EnvelopeCategoryComputation } from '@/features/envelopes/math';
 import { formatCurrencyCents } from '@/lib/currency';
 import { colors, radii, spacing } from '@/theme/tokens';
@@ -26,13 +26,10 @@ export function EnvelopeCategoryCard({
   const [pressed, setPressed] = useState(false);
 
   const totalFundsCents = item.availableCents + item.spentCents;
-  const progressRatio = item.spentCents / Math.max(1, totalFundsCents);
+  const progressRatio = totalFundsCents > 0 ? item.spentCents / totalFundsCents : item.spentCents > 0 ? 1 : 0;
   const percentUsed =
-    totalFundsCents > 0
-      ? Math.round((item.spentCents / totalFundsCents) * 100)
-      : item.spentCents > 0
-        ? 100
-        : 0;
+    totalFundsCents > 0 ? Math.round((item.spentCents / totalFundsCents) * 100) : null;
+  const percentLabel = percentUsed !== null ? `${percentUsed}%` : 'Over';
 
   const isOver = item.availableCents < 0 || item.needsCover;
   const isWarning = !isOver && totalFundsCents > 0 && item.spentCents * 100 >= totalFundsCents * 80;
@@ -55,19 +52,9 @@ export function EnvelopeCategoryCard({
     >
       <Card style={{ gap: spacing.md }}>
         <View style={{ flexDirection: 'row', alignItems: 'center', gap: spacing.md }}>
-          <View
-            style={{
-              width: 44,
-              height: 44,
-              borderRadius: radii.pillCard,
-              backgroundColor: colors.surfaceMuted,
-              alignItems: 'center',
-              justifyContent: 'center',
-              flexShrink: 0,
-            }}
-          >
-            <AppText variant="sectionHeading">{item.category.icon}</AppText>
-          </View>
+          <IconBadge colorToken={item.category.colorToken}>
+            <AppText variant="body">{item.category.icon}</AppText>
+          </IconBadge>
 
           <View style={{ flex: 1, minWidth: 0, gap: spacing.xs }}>
             <View
@@ -96,9 +83,20 @@ export function EnvelopeCategoryCard({
             <ProgressBar
               progress={progressRatio}
               tone="auto"
-              accessibilityLabel={`${item.category.name} envelope ${percentUsed}% used`}
+              accessibilityLabel={`${item.category.name} envelope ${percentLabel} used`}
             />
           </View>
+
+          <AppText
+            variant="caption"
+            weight="bold"
+            tone={percentUsed === null || isOver ? 'expense' : 'secondary'}
+            tabular
+            numberOfLines={1}
+            style={{ flexShrink: 0, minWidth: 36, textAlign: 'right' }}
+          >
+            {percentLabel}
+          </AppText>
         </View>
 
         <View

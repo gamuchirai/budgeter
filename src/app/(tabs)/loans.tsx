@@ -1,6 +1,6 @@
 import { RefreshControl, View } from 'react-native';
 
-import { AppText, Button, Card, Screen } from '@/components/ui';
+import { AppText, Button, Card, Screen, ScreenHeader } from '@/components/ui';
 import { useTabBarClearance } from '@/components/navigation/HearthTabBar';
 import { LoanCard } from '@/features/loans/components/LoanCard';
 import { LoanDetailSheet } from '@/features/loans/components/LoanDetailSheet';
@@ -112,20 +112,15 @@ export default function LoansScreen() {
           refreshControl: <RefreshControl refreshing={refreshing} onRefresh={refresh} />,
         }}
       >
-        <View
-          style={{
-            paddingTop: spacing.sm,
-            flexDirection: 'row',
-            alignItems: 'center',
-            justifyContent: 'space-between',
-            flexWrap: 'wrap',
-            gap: spacing.sm,
-            minHeight: spacing.screenHeaderMinHeight,
+        <ScreenHeader
+          title="Loans"
+          right={{
+            icon: 'plus',
+            onPress: openCreateForm,
+            accessibilityLabel: 'Add loan',
+            testID: 'loans-add-button',
           }}
-        >
-          <AppText variant="title">Loans & Debt</AppText>
-          <Button variant="pill" label="+ Add Loan" onPress={openCreateForm} />
-        </View>
+        />
 
         <LoanSummaryCard
           summary={snapshot.summary}

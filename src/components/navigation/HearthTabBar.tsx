@@ -4,7 +4,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { AppText, GlassBar, Icon, type IconName } from '@/components/ui';
 import { markInteractionStart } from '@/lib/interaction-perf';
-import { colors, motion, shadows, spacing } from '@/theme/tokens';
+import { colors, motion, radii, shadows, spacing } from '@/theme/tokens';
 
 export interface BottomTabBarProps {
   readonly state: {
@@ -249,7 +249,13 @@ export function HearthTabBar({
         zIndex: 1,
       }}
     >
-      <GlassBar>
+      <GlassBar
+        style={{
+          borderTopLeftRadius: radii.card,
+          borderTopRightRadius: radii.card,
+          overflow: 'hidden',
+        }}
+      >
         <View
           style={{
             flex: 1,
