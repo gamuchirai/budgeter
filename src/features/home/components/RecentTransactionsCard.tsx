@@ -1,9 +1,9 @@
 import { useState } from 'react';
 import { Pressable, View } from 'react-native';
 
-import { AppText, Avatar, Card, Icon } from '@/components/ui';
+import { AppText, Avatar, Card, Icon, IconBadge } from '@/components/ui';
 import { formatCurrencyCents } from '@/lib/currency';
-import { colors, radii, spacing } from '@/theme/tokens';
+import { colors, spacing } from '@/theme/tokens';
 import { type HomeRecentTransaction } from '../queries';
 
 export interface RecentTransactionsCardProps {
@@ -88,18 +88,18 @@ export function RecentTransactionsCard({
                   backgroundColor: colors.bgCard,
                 }}
               >
-                <View
-                  style={{
-                    width: 40,
-                    height: 40,
-                    borderRadius: radii.select,
-                    backgroundColor: colors.surfaceMuted,
-                    alignItems: 'center',
-                    justifyContent: 'center',
-                  }}
+                <IconBadge
+                  colorToken={tx.categoryColorToken ?? undefined}
+                  backgroundColor={
+                    tx.type === 'income'
+                      ? colors.incomeTint
+                      : tx.type === 'loan_payment'
+                        ? colors.brandTint
+                        : undefined
+                  }
                 >
                   <AppText variant="body">{tx.icon}</AppText>
-                </View>
+                </IconBadge>
 
                 <View style={{ flex: 1, minWidth: 0, gap: 3 }}>
                   <AppText variant="body" weight="semibold" numberOfLines={1}>

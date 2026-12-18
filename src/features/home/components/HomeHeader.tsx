@@ -1,96 +1,64 @@
-import { useState } from 'react';
-import { Pressable, View } from 'react-native';
+import { View } from 'react-native';
 
-import { AppText, AvatarStack, Icon, type AvatarStackItem } from '@/components/ui';
-import { type HouseholdRow, type MemberRow } from '@/db/schema';
-import { type SelectablePeriod } from '@/lib/period';
-import { colors, radii, spacing } from '@/theme/tokens';
+import { AppText, ScreenHeader } from '@/components/ui';
+import { type MemberRow } from '@/db/schema';
+import { useAuthStore } from '@/features/auth/store';
+import { spacing } from '@/theme/tokens';
 
 export interface HomeHeaderProps {
-  readonly household: HouseholdRow;
   readonly members: readonly MemberRow[];
-  readonly selectedPeriod: SelectablePeriod;
-  readonly onPressPeriodPicker: () => void;
+  readonly hasAlerts: boolean;
   readonly onPressFamilyHub: () => void;
+  readonly onPressAlerts: () => void;
+}
+
+export function getTimeOfDayGreeting(hour: number): string {
+  if (hour >= 5 && hour <= 11) return 'Good Morning';
+  if (hour >= 12 && hour <= 17) return 'Good Afternoon';
+  return 'Good Evening';
 }
 
 export function HomeHeader({
-  household,
   members,
-  selectedPeriod,
-  onPressPeriodPicker,
+  hasAlerts,
   onPressFamilyHub,
+  onPressAlerts,
 }: HomeHeaderProps) {
-  const [periodPressed, setPeriodPressed] = useState(false);
-  const avatarItems: AvatarStackItem[] =
-    members.length > 0
-      ? members.map((member) => ({
-          id: member.id,
-          initial: member.displayName.trim().charAt(0).toUpperCase() || '?',
-          color: member.avatarColor,
-        }))
-      : [
-          {
-            id: 'household-fallback',
-            initial: household.name.trim().charAt(0).toUpperCase() || 'H',
-            color: colors.brand,
-          },
-        ];
+  const uid = useAuthStore((s) => s.uid);
+  const memberId = useAuthStore((s) => s.memberId);
+
+  const activeMember =
+    members.find((m) => (uid ? m.userId === uid : false)) ??
+    members.find((m) => (memberId ? m.id === memberId : false)) ??
+    null;
+
+  const displayName = activeMember?.displayName.trim() || 'there';
+  const greeting = `${getTimeOfDayGreeting(new Date().getHours())}, ${displayName}`;
 
   return (
-    <View
-      style={{
-        flexDirection: 'row',
-        alignItems: 'flex-start',
-        justifyContent: 'space-between',
-        gap: spacing.md,
-        minHeight: spacing.screenHeaderMinHeight,
-      }}
-    >
-      <View style={{ flex: 1, minWidth: 0, alignItems: 'flex-start' }}>
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel={`Select billing period, currently ${selectedPeriod.label}`}
-          testID="home-period-pill"
-          onPress={onPressPeriodPicker}
-          onPressIn={() => setPeriodPressed(true)}
-          onPressOut={() => setPeriodPressed(false)}
-          style={{
-            minHeight: spacing.minTouch,
-            paddingHorizontal: spacing.md,
-            borderRadius: radii.full,
-            backgroundColor: colors.bgCard,
-            borderWidth: 1,
-            borderColor: colors.borderSubtle,
-            flexDirection: 'row',
-            alignItems: 'center',
-            gap: spacing.xs,
-            opacity: periodPressed ? 0.85 : 1,
-          }}
-        >
-          <AppText variant="caption" weight="semibold" numberOfLines={1}>
-            {selectedPeriod.label}
-          </AppText>
-          <Icon name="chevronDown" size={16} color={colors.textSecondary} />
-        </Pressable>
-        {household.budgetResetDay > 1 ? (
-          <AppText
-            variant="micro"
-            tone="secondary"
-            testID="home-period-range-caption"
-            style={{ marginTop: spacing.xs, paddingLeft: spacing.xs }}
-          >
-            {selectedPeriod.rangeLabel}
-          </AppText>
-        ) : null}
-      </View>
-
-      <AvatarStack
-        items={avatarItems}
-        max={3}
-        onPress={onPressFamilyHub}
-        accessibilityLabel="Open Family Hub"
+    <View style={{ gap: spacing.md }}>
+      <ScreenHeader
+        left={{
+          icon: 'menu',
+          onPress: onPressFamilyHub,
+          accessibilityLabel: 'Open Family Hub',
+          testID: 'home-menu-button',
+        }}
+        right={{
+          icon: 'bell',
+          onPress: onPressAlerts,
+          accessibilityLabel: 'Open alerts',
+          showDot: hasAlerts,
+          testID: 'home-alerts-button',
+        }}
       />
+      <AppText
+        variant="title"
+        numberOfLines={1}
+        testID="home-greeting-text"
+      >
+        {greeting}
+      </AppText>
     </View>
   );
 }

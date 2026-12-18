@@ -61,7 +61,11 @@ export function useHomeDashboard(): UseHomeDashboardResult {
     void dataRevision;
     void refreshRevision;
     const currentDate = toLocalCalendarDate(new Date());
-    const result = getHomeDashboardSnapshot({ currentDate, selectedOffset });
+    const result = getHomeDashboardSnapshot({
+      currentDate,
+      selectedOffset,
+      currentUserId: getCurrentFirebaseUid(),
+    });
     log.debug('Home snapshot recomputed', {
       dataRevision,
       refreshRevision,

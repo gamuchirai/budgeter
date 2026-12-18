@@ -23,7 +23,7 @@ import {
 } from '../../lib/period';
 import { ok, storageErr, type Result, type StorageError } from '../../lib/result';
 import { colors } from '../../theme/tokens';
-import { getEnvelopeSnapshot } from '../envelopes/queries';
+import { getEnvelopeAlertBanner, getEnvelopeSnapshot } from '../envelopes/queries';
 import { toStorageFailure } from '../sync/outbox';
 
 export type HeroBasis = 'income' | 'none';
@@ -47,11 +47,31 @@ export interface HomeRecentTransaction {
   readonly dateLabel: string;
   readonly hasReceipt: boolean;
   readonly icon: string;
+  readonly categoryColorToken?: string | null;
   readonly categoryOrLoanLabel: string;
   readonly memberInitial: string;
   readonly memberDisplayName: string;
   readonly memberColor: string;
 }
+
+export type HomeAlert =
+  | {
+      readonly id: string;
+      readonly kind: 'loan_due';
+      readonly title: string;
+      readonly subtitle: string;
+      readonly icon: string;
+      readonly loanId: string;
+    }
+  | {
+      readonly id: string;
+      readonly kind: 'envelope_warning';
+      readonly tier: 'warning' | 'over';
+      readonly title: string;
+      readonly subtitle: string;
+      readonly icon: string;
+      readonly affectedCount: number;
+    };
 
 export interface HomeDashboardSnapshot {
   readonly household: HouseholdRow;
@@ -67,6 +87,7 @@ export interface HomeDashboardSnapshot {
   readonly isOver: boolean;
   readonly progressRatio: number;
   readonly loanReminder: HomeLoanReminder | null;
+  readonly alerts: readonly HomeAlert[];
   readonly recentTransactions: readonly HomeRecentTransaction[];
   readonly envelopeSummary?: {
     readonly readyToAssignCents: number;
@@ -78,6 +99,7 @@ export interface HomeDashboardSnapshot {
 export interface HomeDashboardQueryInput {
   readonly currentDate: LocalCalendarDate;
   readonly selectedOffset: number;
+  readonly currentUserId?: string | null;
 }
 
 function compareCalendarDates(a: LocalCalendarDate, b: LocalCalendarDate): number {
@@ -336,6 +358,7 @@ export function getHomeDashboardSnapshot(
         hasReceipt: transactions.hasReceipt,
         categoryName: categories.name,
         categoryIcon: categories.icon,
+        categoryColorToken: categories.colorToken,
         loanName: loans.name,
         loanIcon: loans.icon,
         memberDisplayName: members.displayName,
@@ -388,6 +411,7 @@ export function getHomeDashboardSnapshot(
         dateLabel: formatRelativeCalendarDate(row.occurredAtMs, input.currentDate),
         hasReceipt: row.hasReceipt,
         icon,
+        categoryColorToken: isLoan ? null : row.categoryColorToken ?? null,
         categoryOrLoanLabel,
         memberInitial,
         memberDisplayName,
@@ -421,6 +445,45 @@ export function getHomeDashboardSnapshot(
       isEnvelopeModeActive: true,
     };
 
+    const alerts: HomeAlert[] = [];
+    if (loanReminder) {
+      alerts.push({
+        id: `loan-${loanReminder.loanId}`,
+        kind: 'loan_due',
+        title: loanReminder.name,
+        subtitle: loanReminder.dueLabel,
+        icon: loanReminder.icon,
+        loanId: loanReminder.loanId,
+      });
+    }
+    if (envelopeRes.ok) {
+      const envelopeBanner = getEnvelopeAlertBanner(
+        {
+          householdId: household.id,
+          monthKey: selectedPeriod.monthKey,
+          selectedOffset: clampedOffset,
+          envelopes: envelopeRes.value.envelopes,
+          currentUserId: input.currentUserId ?? null,
+        },
+        dbInstance,
+      );
+      if (envelopeBanner) {
+        const count = envelopeBanner.affectedCount;
+        alerts.push({
+          id: `envelope-${envelopeBanner.tier}`,
+          kind: 'envelope_warning',
+          tier: envelopeBanner.tier,
+          title:
+            envelopeBanner.tier === 'over'
+              ? `${count} ${count === 1 ? 'envelope needs cover' : 'envelopes need cover'}`
+              : `${count} ${count === 1 ? 'envelope at 80%+' : 'envelopes at 80%+'}`,
+          subtitle: 'Tap to review in Envelopes',
+          icon: envelopeBanner.tier === 'over' ? '⚠️' : '🔔',
+          affectedCount: count,
+        });
+      }
+    }
+
     return ok({
       household,
       members: activeMembers,
@@ -435,6 +498,7 @@ export function getHomeDashboardSnapshot(
       isOver: leftInEnvelopesCents < 0,
       progressRatio: envelopeProgressRatio,
       loanReminder,
+      alerts,
       recentTransactions,
       envelopeSummary,
     });

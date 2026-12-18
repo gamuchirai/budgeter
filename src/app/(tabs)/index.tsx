@@ -13,6 +13,7 @@ import {
 } from '@/components/ui';
 import { useTabBarClearance } from '@/components/navigation/HearthTabBar';
 import { dismissLoanReminder } from '@/features/home/actions';
+import { HomeAlertsSheet } from '@/features/home/components/HomeAlertsSheet';
 import { HomeHeader } from '@/features/home/components/HomeHeader';
 import { LoanReminderBanner } from '@/features/home/components/LoanReminderBanner';
 import { RecentTransactionsCard } from '@/features/home/components/RecentTransactionsCard';
@@ -102,6 +103,7 @@ export default function HomeDashboardScreen() {
   const openTransactionDetail = useAppStore((s) => s.openTransactionDetail);
 
   const [isPeriodPickerVisible, setPeriodPickerVisible] = useState(false);
+  const [isAlertsVisible, setAlertsVisible] = useState(false);
   const [toastMessage, setToastMessage] = useState<string | null>(null);
 
   if (loadState === 'loading') {
@@ -213,11 +215,10 @@ export default function HomeDashboardScreen() {
         }}
       >
         <HomeHeader
-          household={snapshot.household}
           members={snapshot.members}
-          selectedPeriod={snapshot.selectedPeriod}
-          onPressPeriodPicker={() => setPeriodPickerVisible(true)}
+          hasAlerts={snapshot.alerts.length > 0}
           onPressFamilyHub={() => router.push('/family-hub' as Href)}
+          onPressAlerts={() => setAlertsVisible(true)}
         />
 
         <SafeToSpendCard
@@ -228,6 +229,10 @@ export default function HomeDashboardScreen() {
           safeToSpendCents={snapshot.safeToSpendCents}
           isOver={snapshot.isOver}
           progressRatio={snapshot.progressRatio}
+          periodLabel={snapshot.selectedPeriod.label}
+          rangeLabel={snapshot.selectedPeriod.rangeLabel}
+          showRangeLabel={snapshot.household.budgetResetDay > 1}
+          onPressPeriod={() => setPeriodPickerVisible(true)}
           envelopeSummary={snapshot.envelopeSummary}
         />
 
@@ -253,6 +258,14 @@ export default function HomeDashboardScreen() {
           onPressTransaction={(tx) => openTransactionDetail(tx.id)}
         />
       </Screen>
+
+      <HomeAlertsSheet
+        visible={isAlertsVisible}
+        alerts={snapshot.alerts}
+        onClose={() => setAlertsVisible(false)}
+        onSelectLoanAlert={() => openQuickAdd('loan_banner')}
+        onSelectEnvelopeAlert={() => router.navigate('/(tabs)/budgets')}
+      />
 
       <PeriodPickerSheet
         visible={isPeriodPickerVisible}
