@@ -2,27 +2,14 @@
 import { fireEvent, render, screen } from '@testing-library/react-native';
 import { StyleSheet } from 'react-native';
 
-import { type HouseholdRow, type MemberRow } from '../../../src/db/schema';
-import { HomeHeader } from '../../../src/features/home/components/HomeHeader';
+import { type MemberRow } from '../../../src/db/schema';
+import { getTimeOfDayGreeting, HomeHeader } from '../../../src/features/home/components/HomeHeader';
 import { RecentTransactionsCard } from '../../../src/features/home/components/RecentTransactionsCard';
 import { SafeToSpendCard } from '../../../src/features/home/components/SafeToSpendCard';
 import { type HomeRecentTransaction } from '../../../src/features/home/queries';
 import { type SelectablePeriod } from '../../../src/lib/period';
+import { useAuthStore } from '../../../src/features/auth/store';
 import { spacing } from '../../../src/theme/tokens';
-
-const baseHousehold: HouseholdRow = {
-  id: 'hh-1',
-  name: 'Miller Family',
-  baseCurrency: 'USD',
-  budgetResetDay: 15,
-  inviteCode: 'ABC123',
-  inviteCodeUpdatedAtMs: 1000,
-  envelopeModeEnabledAtMs: null,
-  loanEnvelopeCategoryId: null,
-  createdAtMs: 1000,
-  updatedAtMs: 1000,
-  deletedAtMs: null,
-};
 
 const baseMember: MemberRow = {
   id: 'm1',
@@ -50,59 +37,50 @@ const basePeriod: SelectablePeriod = {
 };
 
 describe('HomeHeader', () => {
-  // covers: AC-4, AC-6
-  it('enforces >= 44pt header and period pill height with plain style press feedback', async () => {
-    const onPressPeriodPicker = jest.fn();
-    const onPressFamilyHub = jest.fn();
-
-    await render(
-      <HomeHeader
-        household={baseHousehold}
-        members={[baseMember]}
-        selectedPeriod={basePeriod}
-        onPressPeriodPicker={onPressPeriodPicker}
-        onPressFamilyHub={onPressFamilyHub}
-      />,
-    );
-
-    const periodPill = screen.getByTestId('home-period-pill');
-    expect(typeof periodPill.props.style).not.toBe('function');
-    const pillStyle = StyleSheet.flatten(periodPill.props.style) as Record<string, unknown>;
-    expect(Number(pillStyle.minHeight)).toBeGreaterThanOrEqual(spacing.minTouch);
-    expect(pillStyle.opacity).toBe(1);
-
-    const headerRootStyle = StyleSheet.flatten(
-      periodPill.parent?.parent?.props.style,
-    ) as Record<string, unknown>;
-    expect(headerRootStyle.minHeight).toBe(spacing.screenHeaderMinHeight);
-
-    expect(screen.getByTestId('home-period-range-caption')).toHaveTextContent('Dec 15 to Jan 14');
-
-    await fireEvent(periodPill, 'pressIn');
-    expect((StyleSheet.flatten(periodPill.props.style) as Record<string, unknown>).opacity).toBe(0.85);
-    await fireEvent(periodPill, 'pressOut');
-    expect((StyleSheet.flatten(periodPill.props.style) as Record<string, unknown>).opacity).toBe(1);
-
-    await fireEvent.press(periodPill);
-    expect(onPressPeriodPicker).toHaveBeenCalledTimes(1);
-
-    await fireEvent.press(screen.getByRole('button', { name: 'Open Family Hub' }));
-    expect(onPressFamilyHub).toHaveBeenCalledTimes(1);
+  beforeEach(() => {
+    useAuthStore.setState({ uid: 'u1', memberId: 'm1' });
   });
 
-  it('hides range caption when reset day is 1 and falls back to household initial when members are empty', async () => {
+  // covers: AC-3
+  it('renders ScreenHeader menu/alerts buttons, unread dot, and active member greeting', async () => {
+    const onPressFamilyHub = jest.fn();
+    const onPressAlerts = jest.fn();
+
     await render(
       <HomeHeader
-        household={{ ...baseHousehold, budgetResetDay: 1 }}
-        members={[]}
-        selectedPeriod={basePeriod}
-        onPressPeriodPicker={jest.fn()}
-        onPressFamilyHub={jest.fn()}
+        members={[baseMember]}
+        hasAlerts={true}
+        onPressFamilyHub={onPressFamilyHub}
+        onPressAlerts={onPressAlerts}
       />,
     );
 
-    expect(screen.queryByTestId('home-period-range-caption')).toBeNull();
-    expect(screen.getByText('M')).toBeOnTheScreen();
+    expect(screen.getByTestId('home-greeting-text')).toHaveTextContent(/Alex$/);
+    expect(screen.getByTestId('home-alerts-button-dot')).toBeOnTheScreen();
+
+    await fireEvent.press(screen.getByTestId('home-menu-button'));
+    expect(onPressFamilyHub).toHaveBeenCalledTimes(1);
+
+    await fireEvent.press(screen.getByTestId('home-alerts-button'));
+    expect(onPressAlerts).toHaveBeenCalledTimes(1);
+  });
+
+  it('falls back to "there" when no matching member exists and hides dot when no alerts', async () => {
+    useAuthStore.setState({ uid: 'unknown', memberId: null });
+    await render(
+      <HomeHeader
+        members={[]}
+        hasAlerts={false}
+        onPressFamilyHub={jest.fn()}
+        onPressAlerts={jest.fn()}
+      />,
+    );
+
+    expect(screen.getByTestId('home-greeting-text')).toHaveTextContent(/there$/);
+    expect(screen.queryByTestId('home-alerts-button-dot')).toBeNull();
+    expect(getTimeOfDayGreeting(8)).toBe('Good Morning');
+    expect(getTimeOfDayGreeting(14)).toBe('Good Afternoon');
+    expect(getTimeOfDayGreeting(21)).toBe('Good Evening');
   });
 });
 
@@ -175,12 +153,17 @@ describe('RecentTransactionsCard', () => {
 });
 
 describe('SafeToSpendCard (Envelope Hero)', () => {
-  it('always displays Left in Envelopes and Ready to Assign', async () => {
+  it('always displays Left in Envelopes, Ready to Assign, and interactive period pill', async () => {
+    const onPressPeriod = jest.fn();
     await render(
       <SafeToSpendCard
         currencyCode="USD"
         safeToSpendCents={42_500}
         progressRatio={0.4}
+        periodLabel={basePeriod.label}
+        rangeLabel={basePeriod.rangeLabel}
+        showRangeLabel={true}
+        onPressPeriod={onPressPeriod}
         envelopeSummary={{
           leftInEnvelopesCents: 42_500,
           readyToAssignCents: 15_000,
@@ -194,5 +177,8 @@ describe('SafeToSpendCard (Envelope Hero)', () => {
     expect(screen.getByTestId('home-safe-to-spend-subtitle')).toHaveTextContent(
       'Ready to Assign: $150.00',
     );
+    expect(screen.getByTestId('home-period-range-caption')).toHaveTextContent('Dec 15 to Jan 14');
+    await fireEvent.press(screen.getByTestId('home-period-pill'));
+    expect(onPressPeriod).toHaveBeenCalledTimes(1);
   });
 });

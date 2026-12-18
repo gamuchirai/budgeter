@@ -116,11 +116,11 @@ describe('LoansScreen & Loan modals', () => {
     jest.clearAllMocks();
   });
 
-  test('renders no household state and hides + Add Loan', async () => {
+  test('renders no household state and hides add loan button', async () => {
     mockUseLoansDashboard.mockReturnValue(makeHookValue({ snapshot: null }));
     await render(<LoansScreen />);
     expect(screen.getByText('No household set up yet')).toBeTruthy();
-    expect(screen.queryByText('+ Add Loan')).toBeNull();
+    expect(screen.queryByTestId('loans-add-button')).toBeNull();
   });
 
   test('renders SQLite error card with Retry button', async () => {
@@ -186,7 +186,7 @@ describe('LoansScreen & Loan modals', () => {
     );
 
     await render(<LoansScreen />);
-    expect(screen.getByText('Loans & Debt')).toBeTruthy();
+    expect(screen.getByText('Loans')).toBeTruthy();
     expect(screen.getByText('Due soon')).toBeTruthy();
     expect(screen.getByText('Overdue')).toBeTruthy();
     expect(screen.getByText('Paid Off')).toBeTruthy();

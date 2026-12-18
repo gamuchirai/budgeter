@@ -7,8 +7,10 @@ import { useAppStore } from '../../src/store/app-store';
 
 const mockUseActivityFeed = jest.fn();
 
+const mockNavigate = jest.fn();
 jest.mock('expo-router', () => ({
   useFocusEffect: jest.fn(),
+  useRouter: () => ({ navigate: mockNavigate, push: jest.fn() }),
 }));
 jest.mock('../../src/features/activity/use-activity-feed', () => ({
   useActivityFeed: () => mockUseActivityFeed(),
@@ -28,6 +30,8 @@ describe('ActivityScreen', () => {
       setSearchInput: jest.fn(),
       filter: 'all',
       setFilter: jest.fn(),
+      hasReceiptOnly: false,
+      setHasReceiptOnly: jest.fn(),
       selectedMemberId: null,
       setSelectedMemberId: jest.fn(),
       members: [],
@@ -58,6 +62,8 @@ describe('ActivityScreen', () => {
       setSearchInput: jest.fn(),
       filter: 'expense',
       setFilter: jest.fn(),
+      hasReceiptOnly: false,
+      setHasReceiptOnly: jest.fn(),
       selectedMemberId: null,
       setSelectedMemberId: jest.fn(),
       members: [],
@@ -83,11 +89,14 @@ describe('ActivityScreen', () => {
 
   it('renders grouped day headers and rows, opens detail sheet, and opens member filter', async () => {
     const setSelectedMemberId = jest.fn();
+    const setFilter = jest.fn();
     mockUseActivityFeed.mockReturnValue({
       searchInput: '',
       setSearchInput: jest.fn(),
       filter: 'all',
-      setFilter: jest.fn(),
+      setFilter,
+      hasReceiptOnly: false,
+      setHasReceiptOnly: jest.fn(),
       selectedMemberId: null,
       setSelectedMemberId,
       members: [
@@ -147,7 +156,14 @@ describe('ActivityScreen', () => {
     await fireEvent.press(screen.getByLabelText('Trader Joes, -$25.00'));
     expect(useAppStore.getState().activeDetailTransactionId).toBe('tx1');
 
-    await fireEvent.press(screen.getByLabelText('Filter by member: Everyone'));
+    await fireEvent.press(screen.getByRole('tab', { name: 'Income' }));
+    expect(setFilter).toHaveBeenCalledWith('income');
+
+    await fireEvent.press(screen.getByTestId('activity-back-button'));
+    expect(mockNavigate).toHaveBeenCalledWith('/');
+
+    await fireEvent.press(screen.getByTestId('activity-filter-button'));
+    expect(screen.getByTestId('activity-filter-sheet')).toBeOnTheScreen();
     const alexOption = await screen.findByLabelText('Alex');
     await fireEvent.press(alexOption);
     expect(setSelectedMemberId).toHaveBeenCalledWith('m1');

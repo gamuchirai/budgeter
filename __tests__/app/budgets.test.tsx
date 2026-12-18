@@ -1,8 +1,10 @@
 /// <reference types="jest" />
 import { fireEvent, render, screen } from '@testing-library/react-native';
 
+const mockPush = jest.fn();
 jest.mock('expo-router', () => ({
   useFocusEffect: jest.fn(),
+  useRouter: () => ({ push: mockPush, navigate: jest.fn() }),
 }));
 
 const mockUseBudgetsDashboard = jest.fn();
@@ -128,8 +130,29 @@ describe('BudgetsScreen (Envelopes)', () => {
       makeHookValue({ loadState: 'loading', envelopeSnapshot: null }),
     );
     await render(<BudgetsScreen />);
-    expect(screen.getByText('Envelopes')).toBeOnTheScreen();
+    expect(screen.getAllByText('Envelopes').length).toBeGreaterThanOrEqual(1);
     expect(screen.getByText('Loading envelope balances...')).toBeOnTheScreen();
+  });
+
+  it('opens Family Hub from menu button and Split Rules / Period Picker from overflow menu', async () => {
+    const openPeriodPicker = jest.fn();
+    const openSplitRules = jest.fn();
+    mockUseBudgetsDashboard.mockReturnValue(
+      makeHookValue({ openPeriodPicker, openSplitRules }),
+    );
+    await render(<BudgetsScreen />);
+
+    await fireEvent.press(screen.getByTestId('envelopes-menu-button'));
+    expect(mockPush).toHaveBeenCalledWith('/family-hub');
+
+    await fireEvent.press(screen.getByTestId('envelopes-overflow-button'));
+    expect(screen.getByTestId('envelopes-overflow-menu')).toBeOnTheScreen();
+    await fireEvent.press(screen.getByTestId('envelopes-menu-period-picker'));
+    expect(openPeriodPicker).toHaveBeenCalledTimes(1);
+
+    await fireEvent.press(screen.getByTestId('envelopes-overflow-button'));
+    await fireEvent.press(screen.getByTestId('envelopes-menu-split-rules'));
+    expect(openSplitRules).toHaveBeenCalledTimes(1);
   });
 
   it('renders retry error state', async () => {
@@ -182,7 +205,7 @@ describe('BudgetsScreen (Envelopes)', () => {
 
     await render(<BudgetsScreen />);
 
-    expect(screen.getByText('Envelopes')).toBeOnTheScreen();
+    expect(screen.getAllByText('Envelopes').length).toBeGreaterThanOrEqual(1);
     expect(screen.getByText('Left in Envelopes')).toBeOnTheScreen();
     expect(screen.getByText('Ready to Assign')).toBeOnTheScreen();
     expect(screen.getByText('$350.00')).toBeOnTheScreen();

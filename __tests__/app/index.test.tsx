@@ -135,6 +135,16 @@ describe('HomeDashboardScreen', () => {
           dueLabel: 'due Today',
           dueMs: Date.now(),
         },
+        alerts: [
+          {
+            id: 'loan-l1',
+            kind: 'loan_due',
+            title: 'Car Loan',
+            subtitle: 'due Today',
+            icon: '🚗',
+            loanId: 'l1',
+          },
+        ],
         recentTransactions: [
           {
             id: 'tx1',
@@ -162,6 +172,16 @@ describe('HomeDashboardScreen', () => {
     expect(screen.getByTestId('home-expenses-pill-value')).toHaveTextContent('-$3,450.00');
     expect(screen.getByTestId('home-period-range-caption')).toHaveTextContent('Feb 1 to Feb 28');
     expect(screen.getByTestId('home-loan-reminder-banner')).toBeOnTheScreen();
+    expect(screen.getByTestId('home-alerts-button-dot')).toBeOnTheScreen();
+
+    // Hamburger opens Family Hub
+    await fireEvent.press(screen.getByTestId('home-menu-button'));
+    expect(mockPush).toHaveBeenCalledWith('/family-hub');
+
+    // Bell opens HomeAlertsSheet
+    await fireEvent.press(screen.getByTestId('home-alerts-button'));
+    expect(screen.getByTestId('home-alerts-sheet')).toBeOnTheScreen();
+    await fireEvent.press(screen.getByTestId('home-alerts-close'));
 
     // Open period picker and select previous period
     await fireEvent.press(screen.getByTestId('home-period-pill'));
