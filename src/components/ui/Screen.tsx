@@ -37,12 +37,15 @@ export function Screen({
   keyboardAvoiding = false,
   children,
 }: ScreenProps) {
+  const topPadding = edges.includes('top') ? spacing.md : 0;
+
   const content = scroll ? (
     <ScrollView
       {...scrollProps}
       className={cn('flex-1', contentClassName)}
       contentContainerStyle={[
         {
+          paddingTop: topPadding,
           paddingHorizontal: spacing.gutter,
           paddingBottom: spacing['2xl'],
         },
@@ -56,7 +59,10 @@ export function Screen({
     <View
       className={cn('flex-1', contentClassName)}
       style={[
-        { paddingHorizontal: spacing.gutter },
+        {
+          paddingTop: topPadding,
+          paddingHorizontal: spacing.gutter,
+        },
         contentContainerStyle,
       ]}
     >
