@@ -131,15 +131,7 @@ export const useAppStore = create<AppUiState>((set) => ({
     }),
   setSelectedPeriodOffset: (offset) =>
     set({ selectedPeriodOffset: clampPeriodOffset(offset) }),
-  bumpDataRevision: () =>
-    set((state) => {
-      const next = state.dataRevision + 1;
-      log.debug('bumpDataRevision', {
-        prevDataRevision: state.dataRevision,
-        nextDataRevision: next,
-      });
-      return { dataRevision: next };
-    }),
+  bumpDataRevision: () => set((state) => ({ dataRevision: state.dataRevision + 1 })),
   resetSessionUi: () =>
     set({
       isQuickAddOpen: false,
