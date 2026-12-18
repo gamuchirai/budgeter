@@ -1,17 +1,11 @@
 # 0016. Envelopes first UI and logic (retire monthly budget caps)
 
 **Date**: 2026-12-18
-**Status**: Proposed
+**Status**: In Progress
 
 ## Summary
 
 Hearth still carries legacy `Monthly Budgets` wording and `budgets.limitCents` cap logic in the `Budgets` tab, `Home` hero fallback, `FamilyHub` settings, and `80%` alert banners. This enhancement retires the `budgets` concept in both wording and logic so the envelope is the budget everywhere: the tab and screen become **Envelopes**, alert banners and `Home` compute directly from envelope funds and balances, and `FamilyHub` uses **Envelope reset day** and **80% envelope alerts**.
-
-## Context
-
-After shipping Spec `0015` (envelope budgeting and salary splitting), `src/app/(tabs)/budgets.tsx` still calls `getBudgetsScreenSnapshot` (reading `budgets.limitCents`) and renders `BudgetSummaryCard`, `No budgets`, and `Unbudgeted spending` above the envelope summary. Meanwhile, `BudgetAlertBanner` and `Home` (`SafeToSpendCard`) still fall back to `budgets.limitCents` when `envelopeModeEnabledAtMs` is unset, and `FamilyHub` labels settings as `Budget reset day` and `80% budget alerts`.
-
-Because the envelope balance is now the real spending budget for every category, keeping `budgets.limitCents` logic and `Budgets` wording creates two competing models. Moving both the UI copy and the underlying summary/alert logic onto `getEnvelopeSnapshot` unifies the entire app around envelopes while keeping the `budgets` SQLite table in place strictly for backward compatibility with older OTA binaries.
 
 ## Requirements
 
@@ -26,29 +20,6 @@ Because the envelope balance is now the real spending budget for every category,
 - **AC-3**: Envelope first category cards and alert logic: `BudgetsScreen` renders an `EnvelopeCategoryCard` for every active `expense` category in `envelopeSnapshot.envelopes`, where `availableCents` guides how much is left to spend (`$X.XX left` or `$X.XX over` + `Needs Cover` badge and one tap `Cover` button when `availableCents < 0`), and the progress bar uses `spentCents / Math.max(1, availableCents + spentCents)` (total envelope funds). `EnvelopeAlertBanner` computes `over` (`availableCents < 0`) and `warning` (`spentCents >= 80%` of total envelope funds when `availableCents >= 0` and total funds > 0) directly from `envelopeSnapshot.envelopes` instead of `budgets.limitCents`, respecting `budgetAlertDismissals` per period.
 - **AC-4**: `EnvelopeDetailSheet` and loan routing: tapping any envelope card opens `BudgetDetailSheet` in envelope mode (`Envelope details`, `Available`, `Carried over`, `Funded`, `Transfers` with **Transfer** CTA and inline soft delete, and up to 100 `Expenses this period` including `loan_payment` transactions for `isLoanEnvelope`), with `Edit Limit` and `Delete budget` removed.
 - **AC-5**: `Home` envelope first hero logic: `getHomeDashboardSnapshot` and `SafeToSpendCard` always use `Left in Envelopes` and `Ready to Assign` from `getEnvelopeSnapshot` (removing the `budgets.limitCents` `heroBasis: 'budget'` branch) so `Home` and `Envelopes` always reconcile.
-
-## Options considered
-
-### Option 1: Unified Envelope UI + Envelope Logic (fix in place)
-
-Switch `BudgetsScreen`, `useBudgetsDashboard`, `BudgetAlertBanner`, `Home` (`getHomeDashboardSnapshot` + `SafeToSpendCard`), and `FamilyHub` labels to `getEnvelopeSnapshot` and envelope terminology. Keep the `budgets` SQLite table and `src/features/budgets/repository.ts` untouched in the schema for OTA safety.
-
-**Pros**:
-- Eliminates all duplicate `Budgets` vs `Envelopes` visuals and conflicting `budgets.limitCents` math in one clean pass.
-- Zero SQLite migration or Firestore Rules changes required.
-
-**Cons**:
-- Existing tests asserting legacy `Monthly Budgets`, `BudgetSummaryCard`, `Safe to Spend` budget basis, or `Edit Limit` / `Delete budget` UI will be updated to match the envelope model.
-
-### Option 2: Wording only rename while keeping `budgets.limitCents` logic
-
-Rename labels from `Budgets` to `Envelopes` while still reading `budgets.limitCents` for alerts, `Home`, and progress bars.
-
-**Pros**:
-- Fewer logic changes.
-
-**Cons**:
-- Leaves `budgets.limitCents` out of sync with actual envelope balances, causing confusing `$0.00 allocated` cards and stale alerts.
 
 ## Decision
 
@@ -86,10 +57,10 @@ We will switch the `Budgets` tab, `Home` hero summary, `80%` / `Needs Cover` ale
 
 ## Build plan
 
-1. Build `EnvelopeSummaryCard` and `EnvelopeCategoryCard` in `src/features/envelopes/components/` using `design.md` tokens, `44pt` touch targets, and `tabular` figures, satisfies **AC-2**, **AC-3**.
-2. Update `useBudgetsDashboard` (`src/features/budgets/use-budgets-dashboard.ts`) and `getCategoryPeriodTransactions` (`src/features/budgets/queries.ts`) to drive the screen and `80%` / `Needs Cover` alerts from `getEnvelopeSnapshot` and support `openDetail(categoryId)` with `loan_payment` inclusion, satisfies **AC-3**, **AC-4**.
-3. Update `BudgetDetailSheet`, `BudgetsScreen` (`src/app/(tabs)/budgets.tsx`), `(tabs)/_layout.tsx`, `Home` (`getHomeDashboardSnapshot` + `SafeToSpendCard`), and `FamilyHub` wording to `Envelopes` / `Envelope reset day` / `80% envelope alerts`, satisfies **AC-1** to **AC-5**.
-4. Update `__tests__/app/budgets.test.tsx`, `__tests__/features/home/home-components.test.tsx`, and `__tests__/features/envelopes/envelope-components.test.tsx` to cover the unified envelope UI and alert logic, satisfies **AC-1** to **AC-5**.
+1. [x] Build `EnvelopeSummaryCard` and `EnvelopeCategoryCard` in `src/features/envelopes/components/` using `design.md` tokens, `44pt` touch targets, and `tabular` figures, satisfies **AC-2**, **AC-3**.
+2. [x] Update `useBudgetsDashboard` (`src/features/budgets/use-budgets-dashboard.ts`) and `getCategoryPeriodTransactions` (`src/features/budgets/queries.ts`) to drive the screen and `80%` / `Needs Cover` alerts from `getEnvelopeSnapshot` and support `openDetail(categoryId)` with `loan_payment` inclusion, satisfies **AC-3**, **AC-4**.
+3. [x] Update `BudgetDetailSheet`, `BudgetsScreen` (`src/app/(tabs)/budgets.tsx`), `(tabs)/_layout.tsx`, `Home` (`getHomeDashboardSnapshot` + `SafeToSpendCard`), and `FamilyHub` wording to `Envelopes` / `Envelope reset day` / `80% envelope alerts`, satisfies **AC-1** to **AC-5**.
+4. [x] Update `__tests__/app/budgets.test.tsx`, `__tests__/features/home/home-components.test.tsx`, and `__tests__/features/envelopes/envelope-components.test.tsx` to cover the unified envelope UI and alert logic, satisfies **AC-1** to **AC-5**.
 
 ## Consequences
 

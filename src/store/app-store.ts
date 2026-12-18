@@ -164,3 +164,12 @@ export const useAppStore = create<AppUiState>((set) => ({
       selectedPeriodOffset: 0,
     }),
 }));
+
+/**
+ * Executes a synchronous query bound to a revision key so React Compiler
+ * preserves `dataRevision` / `refreshRevision` memoization dependencies.
+ */
+export function queryAtRevision<T>(revision: number | string, run: () => T): T {
+  void revision;
+  return run();
+}

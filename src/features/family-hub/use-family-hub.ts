@@ -7,7 +7,7 @@ import { useAuthStore } from '@/features/auth/store';
 import { syncEngine } from '@/features/sync/engine';
 import { toLocalCalendarDate } from '@/lib/period';
 import type { StorageError } from '@/lib/result';
-import { useAppStore } from '@/store/app-store';
+import { queryAtRevision, useAppStore } from '@/store/app-store';
 import {
   getHouseholdFinancialHistory,
   updateHouseholdSettings,
@@ -46,17 +46,19 @@ export function useFamilyHub() {
     }, [authStatus]),
   );
 
+  const revisionKey = `${dataRevision}:${refreshRevision}`;
+
   const queryResult = useMemo(() => {
     if (authStatus !== 'ready' || !uid) {
       return null;
     }
-    void dataRevision;
-    void refreshRevision;
-    return getFamilyHubSnapshot({
-      currentUserId: uid,
-      currentDate: toLocalCalendarDate(new Date()),
-    });
-  }, [authStatus, dataRevision, refreshRevision, uid]);
+    return queryAtRevision(revisionKey, () =>
+      getFamilyHubSnapshot({
+        currentUserId: uid,
+        currentDate: toLocalCalendarDate(new Date()),
+      }),
+    );
+  }, [authStatus, revisionKey, uid]);
 
   const loadState: FamilyHubLoadState =
     authStatus !== 'ready' || queryResult === null

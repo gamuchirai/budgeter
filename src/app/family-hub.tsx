@@ -267,7 +267,7 @@ export default function FamilyHubModal() {
           </View>
           <View style={{ flexDirection: 'row', justifyContent: 'space-between', gap: spacing.md }}>
             <AppText variant="meta" tone="secondary">
-              Budget reset day
+              Envelope reset day
             </AppText>
             <AppText variant="meta" weight="semibold" tabular>
               Day {snapshot.household.budgetResetDay}
@@ -281,7 +281,7 @@ export default function FamilyHubModal() {
             These settings affect only your member profile. Notifications are not scheduled here.
           </AppText>
           <ToggleSwitch
-            label="80% budget alert"
+            label="80% envelope alerts"
             value={snapshot.actor.alert80PctEnabled}
             disabled={familyHub.savingPreference !== null}
             onValueChange={(value) => familyHub.savePreference('alert80PctEnabled', value)}

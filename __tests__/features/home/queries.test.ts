@@ -228,12 +228,17 @@ describe('getHomeDashboardSnapshot & dismissLoanReminder', () => {
       );
       expect(homeResult.ok).toBe(true);
       if (homeResult.ok && homeResult.value) {
-        // Home shows $240 total outflow and $260 safe to spend
-        expect(homeResult.value.totalBudgetedCents).toBe(50000);
+        // Home shows $240 total outflow and envelope-first hero summary
+        expect(homeResult.value.totalBudgetedCents).toBe(0);
         expect(homeResult.value.totalOutflowCents).toBe(24000);
-        expect(homeResult.value.safeToSpendCents).toBe(26000);
-        expect(homeResult.value.heroBasis).toBe('budget');
-        expect(homeResult.value.isOver).toBe(false);
+        expect(homeResult.value.safeToSpendCents).toBe(-10000);
+        expect(homeResult.value.heroBasis).toBe('none');
+        expect(homeResult.value.isOver).toBe(true);
+        expect(homeResult.value.envelopeSummary).toEqual({
+          readyToAssignCents: -14000,
+          leftInEnvelopesCents: -10000,
+          isEnvelopeModeActive: true,
+        });
 
         const coffee = homeResult.value.recentTransactions.find((t) => t.id === 't2');
         expect(coffee?.categoryOrLoanLabel).toBe('Uncategorized');

@@ -244,14 +244,14 @@ Spec [0015](../specs/0015-envelope-budgeting-salary-splitting/index.md) · code 
 Retire legacy `Monthly Budgets` wording and `budgets.limitCents` cap logic across `Envelopes`, `Home`, `FamilyHub`, and `80%` alerts so the envelope balance is the real spending budget everywhere.
 **Done when:** the `Budgets` tab is renamed `Envelopes`, renders one `EnvelopeSummaryCard` plus `EnvelopeCategoryCard` list with `+ New Envelope` and `EnvelopeDetailSheet`, and `Home`, `FamilyHub`, and alerts use envelope math and wording.
 - [x] Design it (spec): `/architect envelopes first ui & logic`
-- [ ] Build it: `/develop envelopes first ui & logic`
-  - [ ] Build `EnvelopeSummaryCard` and `EnvelopeCategoryCard` (AC-2, AC-3)
-  - [ ] Drive `useBudgetsDashboard`, `80%` / `Needs Cover` alerts, and `getCategoryPeriodTransactions` from `getEnvelopeSnapshot` (AC-3, AC-4)
-  - [ ] Update `BudgetDetailSheet`, `BudgetsScreen`, tab label, `Home`, and `FamilyHub` to `Envelopes` UI and wording (AC-1 to AC-5)
-  - [ ] Update `budgets.test.tsx`, `home-components.test.tsx`, and `envelope-components.test.tsx` (AC-1 to AC-5)
+- [x] Build it: `/develop envelopes first ui & logic`
+  - [x] Build `EnvelopeSummaryCard` and `EnvelopeCategoryCard` (AC-2, AC-3)
+  - [x] Drive `useBudgetsDashboard`, `80%` / `Needs Cover` alerts, and `getCategoryPeriodTransactions` from `getEnvelopeSnapshot` (AC-3, AC-4)
+  - [x] Update `BudgetDetailSheet`, `BudgetsScreen`, tab label, `Home`, and `FamilyHub` to `Envelopes` UI and wording (AC-1 to AC-5)
+  - [x] Update `budgets.test.tsx`, `home-components.test.tsx`, and `envelope-components.test.tsx` (AC-1 to AC-5)
 - [ ] Verify it: `/check verify envelopes first ui & logic`
-- [ ] Test it: `/test envelopes first ui & logic`
-Spec [0016](../specs/0016-budgets-envelope-ui-consolidation.md)
+- [x] Test it: `/test envelopes first ui & logic`
+Spec [0016](../specs/0016-budgets-envelope-ui-consolidation/index.md) · code in `src/features/envelopes/`, `src/features/budgets/`, `src/app/(tabs)/`, `src/components/navigation/`, `src/features/home/`, `src/app/family-hub.tsx`, `src/features/family-hub/`
 
 ## Deferred
 Out of scope for the current build pass, kept so the plan stays honest.

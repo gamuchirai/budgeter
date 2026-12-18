@@ -2,7 +2,6 @@ import { and, asc, desc, eq, gte, isNull, lt, sql } from 'drizzle-orm';
 
 import { db, type HearthDatabase } from '../../db/client';
 import {
-  budgets,
   categories,
   households,
   loans,
@@ -27,7 +26,7 @@ import { colors } from '../../theme/tokens';
 import { getEnvelopeSnapshot } from '../envelopes/queries';
 import { toStorageFailure } from '../sync/outbox';
 
-export type HeroBasis = 'budget' | 'income' | 'none';
+export type HeroBasis = 'income' | 'none';
 
 export interface HomeLoanReminder {
   readonly loanId: string;
@@ -283,25 +282,7 @@ export function getHomeDashboardSnapshot(
       .orderBy(asc(members.createdAtMs))
       .all();
 
-    const budgetRow = dbInstance
-      .select({
-        totalLimitCents: sql<number>`coalesce(sum(${budgets.limitCents}), 0)`,
-      })
-      .from(budgets)
-      .innerJoin(
-        categories,
-        and(eq(budgets.categoryId, categories.id), isNull(categories.deletedAtMs)),
-      )
-      .where(
-        and(
-          eq(budgets.householdId, household.id),
-          eq(budgets.monthKey, selectedPeriod.monthKey),
-          isNull(budgets.deletedAtMs),
-        ),
-      )
-      .get();
-
-    const totalBudgetedCents = Number(budgetRow?.totalLimitCents ?? 0);
+    const totalBudgetedCents = 0;
 
     const periodTotalsRows = dbInstance
       .select({
@@ -331,18 +312,8 @@ export function getHomeDashboardSnapshot(
       }
     }
 
-    const heroBasis: HeroBasis =
-      totalBudgetedCents > 0 ? 'budget' : periodIncomeCents > 0 ? 'income' : 'none';
-    const budgetTargetCents =
-      totalBudgetedCents > 0 ? totalBudgetedCents : periodIncomeCents;
-    const safeToSpendCents = budgetTargetCents - totalOutflowCents;
-    const isOver = safeToSpendCents < 0;
-    const progressRatio =
-      budgetTargetCents > 0
-        ? Math.min(1, totalOutflowCents / budgetTargetCents)
-        : totalOutflowCents > 0
-          ? 1
-          : 0;
+    const heroBasis: HeroBasis = periodIncomeCents > 0 ? 'income' : 'none';
+    const budgetTargetCents = periodIncomeCents;
 
     const loanReminder =
       clampedOffset === 0
@@ -432,22 +403,23 @@ export function getHomeDashboardSnapshot(
       },
       dbInstance,
     );
-    const envelopeSummary = envelopeRes.ok
-      ? {
-          readyToAssignCents: envelopeRes.value.readyToAssignCents,
-          leftInEnvelopesCents: envelopeRes.value.leftInEnvelopesCents,
-          isEnvelopeModeActive:
-            household.envelopeModeEnabledAtMs !== null ||
-            envelopeRes.value.readyToAssignCents > 0 ||
-            envelopeRes.value.envelopes.some(
-              (e) =>
-                e.fundedCents > 0 ||
-                e.carriedOverCents !== 0 ||
-                e.transfersInCents > 0 ||
-                e.transfersOutCents > 0,
-            ),
-        }
-      : undefined;
+    const readyToAssignCents = envelopeRes.ok ? envelopeRes.value.readyToAssignCents : 0;
+    const leftInEnvelopesCents = envelopeRes.ok ? envelopeRes.value.leftInEnvelopesCents : 0;
+    const envelopeSpentCents = envelopeRes.ok
+      ? envelopeRes.value.periodSpentCents
+      : totalOutflowCents;
+    const totalEnvelopeFundsCents = Math.max(0, leftInEnvelopesCents + envelopeSpentCents);
+    const envelopeProgressRatio =
+      totalEnvelopeFundsCents > 0
+        ? Math.min(1, envelopeSpentCents / totalEnvelopeFundsCents)
+        : envelopeSpentCents > 0
+          ? 1
+          : 0;
+    const envelopeSummary = {
+      readyToAssignCents,
+      leftInEnvelopesCents,
+      isEnvelopeModeActive: true,
+    };
 
     return ok({
       household,
@@ -459,9 +431,9 @@ export function getHomeDashboardSnapshot(
       totalOutflowCents,
       heroBasis,
       budgetTargetCents,
-      safeToSpendCents,
-      isOver,
-      progressRatio,
+      safeToSpendCents: leftInEnvelopesCents,
+      isOver: leftInEnvelopesCents < 0,
+      progressRatio: envelopeProgressRatio,
       loanReminder,
       recentTransactions,
       envelopeSummary,

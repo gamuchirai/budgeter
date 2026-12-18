@@ -318,6 +318,7 @@ export interface CategoryPeriodTransactionsInput {
   readonly startMs: number;
   readonly endMs: number;
   readonly limit?: number;
+  readonly includeLoanPayments?: boolean;
 }
 
 /**
@@ -625,7 +626,9 @@ export function getCategoryPeriodTransactions(
         and(
           eq(transactions.householdId, input.householdId),
           eq(transactions.categoryId, input.categoryId),
-          eq(transactions.type, 'expense'),
+          input.includeLoanPayments
+            ? inArray(transactions.type, ['expense', 'loan_payment'])
+            : eq(transactions.type, 'expense'),
           isNull(transactions.deletedAtMs),
           gte(transactions.occurredAtMs, input.startMs),
           lt(transactions.occurredAtMs, input.endMs),

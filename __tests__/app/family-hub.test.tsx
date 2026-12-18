@@ -135,7 +135,7 @@ describe('FamilyHubModal', () => {
 
     expect(screen.queryByRole('button', { name: 'Copy code' })).toBeNull();
     expect(screen.queryByRole('button', { name: 'Edit household settings' })).toBeNull();
-    expect(screen.getByRole('switch', { name: '80% budget alert' })).toBeOnTheScreen();
+    expect(screen.getByRole('switch', { name: '80% envelope alerts' })).toBeOnTheScreen();
   });
 
   it('renders an explicit loading state', async () => {

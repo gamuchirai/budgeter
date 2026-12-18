@@ -11,7 +11,7 @@ import { syncEngine } from '@/features/sync/engine';
 import { createLogger } from '@/lib/logger';
 import { toLocalCalendarDate, type LocalCalendarDate } from '@/lib/period';
 import { type StorageError } from '@/lib/result';
-import { useAppStore } from '@/store/app-store';
+import { queryAtRevision, useAppStore } from '@/store/app-store';
 import {
   deleteLoanAndRefresh,
   saveLoanFromForm,
@@ -124,31 +124,29 @@ export function useLoansDashboard(): UseLoansDashboardResult {
     }, []),
   );
 
-  const currentDate = useMemo(() => {
-    void refreshRevision;
-    void dataRevision;
-    return toLocalCalendarDate();
-  }, [refreshRevision, dataRevision]);
+  const revisionKey = `${refreshRevision}:${dataRevision}`;
+
+  const currentDate = useMemo(
+    () => queryAtRevision(revisionKey, () => toLocalCalendarDate()),
+    [revisionKey],
+  );
 
   const queryState = useMemo<{
     readonly loadState: LoansLoadState;
     readonly snapshot: LoansDashboardSnapshot | null;
     readonly error: StorageError | null;
   }>(() => {
-    void refreshRevision;
-    void dataRevision;
-
     if (authStatus !== 'ready') {
       return { loadState: 'loading', snapshot: null, error: null };
     }
 
-    const res = getLoansDashboardSnapshot({ currentDate });
+    const res = queryAtRevision(revisionKey, () => getLoansDashboardSnapshot({ currentDate }));
     if (!res.ok) {
       return { loadState: 'error', snapshot: null, error: res.error };
     }
 
     return { loadState: 'ready', snapshot: res.value, error: null };
-  }, [authStatus, currentDate, refreshRevision, dataRevision]);
+  }, [authStatus, currentDate, revisionKey]);
 
   const detailSnapshot = useMemo<LoanDetailSnapshot | null>(() => {
     if (modalState.type !== 'detail' || !queryState.snapshot) {

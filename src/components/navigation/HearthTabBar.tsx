@@ -43,7 +43,7 @@ export interface HearthTabBarProps extends BottomTabBarProps {
 
 const TAB_META: Record<string, { readonly label: string; readonly icon: IconName }> = {
   index: { label: 'Home', icon: 'home' },
-  budgets: { label: 'Budgets', icon: 'budgets' },
+  budgets: { label: 'Envelopes', icon: 'budgets' },
   loans: { label: 'Loans', icon: 'loans' },
   activity: { label: 'Activity', icon: 'activity' },
 };

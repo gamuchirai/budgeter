@@ -49,7 +49,7 @@ import { useSyncStore } from '@/features/sync/store';
 import { clearInteractionMark, markInteractionStage } from '@/lib/interaction-perf';
 import { createLogger } from '@/lib/logger';
 import { toLocalCalendarDate, type LocalCalendarDate } from '@/lib/period';
-import { useAppStore, type QuickAddMode } from '@/store/app-store';
+import { queryAtRevision, useAppStore, type QuickAddMode } from '@/store/app-store';
 import { useThemeFont } from '@/theme/font-context';
 import { colors, radii, shadows, spacing, typography } from '@/theme/tokens';
 import { resolveActiveHouseholdContext } from '../context';
@@ -504,15 +504,16 @@ function QuickAddSheetContent({
     (mode === 'loan_payment' ? unpaidLoans.length === 0 : modeCategories.length === 0);
 
   const envelopeSnapshot = useMemo(() => {
-    void dataRevision;
     if (!household) {
       return null;
     }
-    const res = getEnvelopeSnapshot({
-      householdId: household.id,
-      currentDate: today,
-      selectedOffset: 0,
-    });
+    const res = queryAtRevision(dataRevision, () =>
+      getEnvelopeSnapshot({
+        householdId: household.id,
+        currentDate: today,
+        selectedOffset: 0,
+      }),
+    );
     return res.ok ? res.value : null;
   }, [household, today, dataRevision]);
 

@@ -24,7 +24,7 @@ describe('HouseholdSettingsSheet', () => {
       .toBeOnTheScreen();
     expect(screen.getByRole('button', { name: 'EUR' })).toBeDisabled();
 
-    await fireEvent.press(screen.getByRole('button', { name: 'Increase budget reset day' }));
+    await fireEvent.press(screen.getByRole('button', { name: 'Increase envelope reset day' }));
     expect(screen.getByText('Changing the reset day recalculates current and historical budget period summaries.'))
       .toBeOnTheScreen();
 

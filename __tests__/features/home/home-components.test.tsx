@@ -5,6 +5,7 @@ import { StyleSheet } from 'react-native';
 import { type HouseholdRow, type MemberRow } from '../../../src/db/schema';
 import { HomeHeader } from '../../../src/features/home/components/HomeHeader';
 import { RecentTransactionsCard } from '../../../src/features/home/components/RecentTransactionsCard';
+import { SafeToSpendCard } from '../../../src/features/home/components/SafeToSpendCard';
 import { type HomeRecentTransaction } from '../../../src/features/home/queries';
 import { type SelectablePeriod } from '../../../src/lib/period';
 import { spacing } from '../../../src/theme/tokens';
@@ -170,5 +171,28 @@ describe('RecentTransactionsCard', () => {
 
     await fireEvent.press(txRow);
     expect(onPressTransaction).toHaveBeenCalledWith(sampleTx);
+  });
+});
+
+describe('SafeToSpendCard (Envelope Hero)', () => {
+  it('always displays Left in Envelopes and Ready to Assign', async () => {
+    await render(
+      <SafeToSpendCard
+        currencyCode="USD"
+        safeToSpendCents={42_500}
+        progressRatio={0.4}
+        envelopeSummary={{
+          leftInEnvelopesCents: 42_500,
+          readyToAssignCents: 15_000,
+          isEnvelopeModeActive: true,
+        }}
+      />,
+    );
+
+    expect(screen.getByText('Left in Envelopes')).toBeOnTheScreen();
+    expect(screen.getByTestId('home-safe-to-spend-value')).toHaveTextContent('$425.00');
+    expect(screen.getByTestId('home-safe-to-spend-subtitle')).toHaveTextContent(
+      'Ready to Assign: $150.00',
+    );
   });
 });

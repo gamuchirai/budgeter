@@ -3,6 +3,8 @@ import { fireEvent, render, screen } from '@testing-library/react-native';
 
 import { BudgetCategoryCard } from '@/features/budgets/components/BudgetCategoryCard';
 import { BudgetDetailSheet } from '@/features/budgets/components/BudgetDetailSheet';
+import { EnvelopeCategoryCard } from '@/features/envelopes/components/EnvelopeCategoryCard';
+import { EnvelopeSummaryCard } from '@/features/envelopes/components/EnvelopeSummaryCard';
 import { EnvelopeTransferSheet } from '@/features/envelopes/components/EnvelopeTransferSheet';
 import { SalarySplitSheet } from '@/features/envelopes/components/SalarySplitSheet';
 import { SplitRulesSheet } from '@/features/envelopes/components/SplitRulesSheet';
@@ -498,29 +500,9 @@ describe('Envelope UI components', () => {
     await render(
       <BudgetDetailSheet
         visible
-        item={{
-          budget: {
-            id: 'hh-1_cat-1_2026-12',
-            householdId: 'hh-1',
-            categoryId: 'cat-1',
-            monthKey: '2026-12',
-            limitCents: 20_000,
-            createdAtMs: 1000,
-            updatedAtMs: 1000,
-            deletedAtMs: null,
-          },
-          category: cat1,
-          spentCents: 5_000,
-          limitCents: 20_000,
-          remainingCents: 15_000,
-          ratio: 0.25,
-          percentUsed: 25,
-          status: 'healthy',
-        }}
         transactions={[]}
         currentDate={{ year: 2026, month: 12, day: 18 }}
         currencyCode="USD"
-        isSubmitting={false}
         envelopeItem={{
           category: cat1,
           splitBasisPoints: 5000,
@@ -557,15 +539,201 @@ describe('Envelope UI components', () => {
           },
         ]}
         onSoftDeleteTransfer={onSoftDeleteTransfer}
-        onEditLimit={jest.fn()}
-        onDelete={jest.fn()}
         onClose={jest.fn()}
       />,
     );
 
-    expect(screen.getByText('Envelope transfers')).toBeOnTheScreen();
+    expect(screen.getByText('Transfers')).toBeOnTheScreen();
     expect(screen.getByText('From Ready to Assign')).toBeOnTheScreen();
     await fireEvent.press(screen.getByLabelText('Delete transfer tr-1'));
     expect(onSoftDeleteTransfer).toHaveBeenCalledWith('tr-1');
+  });
+
+  it('renders EnvelopeSummaryCard with period labels, conditional Split Salary, and action callbacks (AC-2)', async () => {
+    const onPressSplitSalary = jest.fn();
+    const onPressTransfer = jest.fn();
+    const onPressSplitRules = jest.fn();
+
+    await render(
+      <EnvelopeSummaryCard
+        periodLabel="December 2026"
+        rangeLabel="Dec 15 to Jan 14"
+        budgetResetDay={15}
+        selectedOffset={0}
+        cycleDaysRemaining={1}
+        leftInEnvelopesCents={40_000}
+        readyToAssignCents={15_000}
+        periodSpentCents={10_000}
+        currencyCode="USD"
+        onPressSplitSalary={onPressSplitSalary}
+        onPressTransfer={onPressTransfer}
+        onPressSplitRules={onPressSplitRules}
+      />,
+    );
+
+    expect(screen.getByText('December 2026 (Dec 15 to Jan 14)')).toBeOnTheScreen();
+    expect(screen.getByText('1 day left')).toBeOnTheScreen();
+    expect(screen.getByText('Left in Envelopes')).toBeOnTheScreen();
+    expect(screen.getByText('$400.00')).toBeOnTheScreen();
+    expect(screen.getByText('Ready to Assign')).toBeOnTheScreen();
+    expect(screen.getByText('$150.00')).toBeOnTheScreen();
+    expect(screen.getByText('$100.00 spent this period')).toBeOnTheScreen();
+
+    await fireEvent.press(screen.getByRole('button', { name: 'Split Salary' }));
+    await fireEvent.press(screen.getByRole('button', { name: 'Transfer' }));
+    await fireEvent.press(screen.getByRole('button', { name: 'Split Rules' }));
+    expect(onPressSplitSalary).toHaveBeenCalledTimes(1);
+    expect(onPressTransfer).toHaveBeenCalledTimes(1);
+    expect(onPressSplitRules).toHaveBeenCalledTimes(1);
+  });
+
+  it('hides Split Salary when Ready to Assign is zero and shows Period ended for past periods (AC-2)', async () => {
+    await render(
+      <EnvelopeSummaryCard
+        periodLabel="November 2026"
+        rangeLabel="Nov 1 to Nov 30"
+        budgetResetDay={1}
+        selectedOffset={-1}
+        cycleDaysRemaining={0}
+        leftInEnvelopesCents={-2_500}
+        readyToAssignCents={0}
+        periodSpentCents={12_500}
+        currencyCode="USD"
+        onPressSplitSalary={jest.fn()}
+        onPressTransfer={jest.fn()}
+      />,
+    );
+
+    expect(screen.getByText('November 2026')).toBeOnTheScreen();
+    expect(screen.getByText('Period ended')).toBeOnTheScreen();
+    expect(screen.getByText('-$25.00')).toBeOnTheScreen();
+    expect(screen.queryByRole('button', { name: 'Split Salary' })).toBeNull();
+  });
+
+  it('renders EnvelopeCategoryCard 80%+ used warning, carried over, split %, and Cover CTA (AC-3)', async () => {
+    const onPress = jest.fn();
+    const onPressCover = jest.fn();
+    const category = {
+      id: 'cat-1',
+      householdId: 'hh-1',
+      name: 'Groceries',
+      kind: 'expense' as const,
+      icon: '🛒',
+      colorToken: '#3B28CC',
+      isDefault: true,
+      isLoanEnvelope: false,
+      sortOrder: 0,
+      createdAtMs: 1000,
+      updatedAtMs: 1000,
+      deletedAtMs: null,
+    };
+
+    const { rerender } = await render(
+      <EnvelopeCategoryCard
+        currencyCode="USD"
+        onPress={onPress}
+        onPressCover={onPressCover}
+        item={{
+          category,
+          splitBasisPoints: 2500,
+          carriedOverCents: 2_000,
+          fundedCents: 8_000,
+          transfersInCents: 0,
+          transfersOutCents: 0,
+          transfersNetCents: 0,
+          spentCents: 8_500,
+          availableCents: 1_500,
+          needsCover: false,
+          isLoanEnvelope: false,
+        }}
+      />,
+    );
+
+    expect(screen.getByText('80%+ used')).toBeOnTheScreen();
+    expect(screen.getByText('$15.00 left')).toBeOnTheScreen();
+    expect(screen.getByText('$85.00 spent · 25% split')).toBeOnTheScreen();
+    expect(screen.getByText('Carried over: $20.00')).toBeOnTheScreen();
+    await fireEvent.press(screen.getByRole('button', { name: /Groceries envelope/ }));
+    expect(onPress).toHaveBeenCalledTimes(1);
+
+    await rerender(
+      <EnvelopeCategoryCard
+        currencyCode="USD"
+        onPress={onPress}
+        onPressCover={onPressCover}
+        item={{
+          category,
+          splitBasisPoints: 0,
+          carriedOverCents: 0,
+          fundedCents: 5_000,
+          transfersInCents: 0,
+          transfersOutCents: 0,
+          transfersNetCents: 0,
+          spentCents: 7_500,
+          availableCents: -2_500,
+          needsCover: true,
+          isLoanEnvelope: false,
+        }}
+      />,
+    );
+
+    expect(screen.getByText('Needs Cover')).toBeOnTheScreen();
+    expect(screen.getByText('$25.00 over')).toBeOnTheScreen();
+    await fireEvent.press(screen.getByRole('button', { name: 'Cover Groceries' }));
+    expect(onPressCover).toHaveBeenCalledTimes(1);
+  });
+
+  it('renders BudgetDetailSheet envelope breakdown, Transfer CTA, empty expenses, and omits legacy buttons (AC-4)', async () => {
+    const onOpenTransfer = jest.fn();
+    const cat1 = {
+      id: 'cat-1',
+      householdId: 'hh-1',
+      name: 'Groceries',
+      kind: 'expense' as const,
+      icon: '🛒',
+      colorToken: '#3B28CC',
+      isDefault: true,
+      isLoanEnvelope: false,
+      sortOrder: 0,
+      createdAtMs: 1000,
+      updatedAtMs: 1000,
+      deletedAtMs: null,
+    };
+
+    await render(
+      <BudgetDetailSheet
+        visible
+        transactions={[]}
+        currentDate={{ year: 2026, month: 12, day: 18 }}
+        currencyCode="USD"
+        envelopeItem={{
+          category: cat1,
+          splitBasisPoints: 5000,
+          carriedOverCents: 1_000,
+          fundedCents: 10_000,
+          transfersInCents: 2_000,
+          transfersOutCents: 0,
+          transfersNetCents: 2_000,
+          spentCents: 5_000,
+          availableCents: 8_000,
+          needsCover: false,
+          isLoanEnvelope: false,
+        }}
+        onOpenTransfer={onOpenTransfer}
+        onClose={jest.fn()}
+      />,
+    );
+
+    expect(screen.getByText('Envelope details')).toBeOnTheScreen();
+    expect(screen.getByText('Available: $80.00')).toBeOnTheScreen();
+    expect(
+      screen.getByText(/Carried over \$10\.00 ·\s*Funded \$100\.00 · Transfers\s*\$20\.00/),
+    ).toBeOnTheScreen();
+    expect(screen.getByText('No expenses in this envelope yet')).toBeOnTheScreen();
+    expect(screen.queryByText('Edit Limit')).toBeNull();
+    expect(screen.queryByText('Delete budget')).toBeNull();
+
+    await fireEvent.press(screen.getByRole('button', { name: 'Transfer' }));
+    expect(onOpenTransfer).toHaveBeenCalledWith('cat-1');
   });
 });

@@ -34,8 +34,10 @@ import { eq } from 'drizzle-orm';
 import * as schema from '../../../src/db/schema';
 import { createCategory } from '../../../src/features/categories/repository';
 import { getHouseholdFinancialHistory } from '../../../src/features/households/repository';
+import { dismissBudgetAlertBanner } from '../../../src/features/budgets/alerts';
+import { getCategoryPeriodTransactions } from '../../../src/features/budgets/queries';
 import { computeSalarySplitAllocations } from '../../../src/features/envelopes/math';
-import { getEnvelopeSnapshot } from '../../../src/features/envelopes/queries';
+import { getEnvelopeAlertBanner, getEnvelopeSnapshot } from '../../../src/features/envelopes/queries';
 import {
   applySalarySplit,
   createEnvelopeTransfer,
@@ -580,6 +582,228 @@ describe('Envelope budgeting & salary splitting', () => {
     expect(historyAfter.ok).toBe(true);
     if (historyAfter.ok) {
       expect(historyAfter.value.hasFinancialHistory).toBe(true);
+    }
+  });
+
+  it('computes 80% warning and over envelope alert banners without budget rows and respects dismissals (AC-3)', () => {
+    const now = Date.now();
+    const category = testDb.db.select().from(schema.categories).where(eq(schema.categories.id, groceriesId)).get()!;
+
+    const makeEnvelope = (spentCents: number, availableCents: number) => ({
+      category,
+      splitBasisPoints: 0,
+      carriedOverCents: 0,
+      fundedCents: availableCents + spentCents,
+      transfersInCents: 0,
+      transfersOutCents: 0,
+      transfersNetCents: 0,
+      spentCents,
+      availableCents,
+      needsCover: availableCents < 0,
+      isLoanEnvelope: false,
+    });
+
+    // Zero total funds should not trigger a warning
+    expect(
+      getEnvelopeAlertBanner(
+        {
+          householdId,
+          monthKey: '2026-12',
+          selectedOffset: 0,
+          envelopes: [makeEnvelope(0, 0)],
+          currentUserId: 'uid-admin',
+        },
+        testDb.db,
+      ),
+    ).toBeNull();
+
+    // 80% spent triggers warning without any budgets row
+    expect(
+      getEnvelopeAlertBanner(
+        {
+          householdId,
+          monthKey: '2026-12',
+          selectedOffset: 0,
+          envelopes: [makeEnvelope(8_000, 2_000)],
+          currentUserId: 'uid-admin',
+        },
+        testDb.db,
+      ),
+    ).toEqual({ tier: 'warning', affectedCount: 1 });
+
+    // Non-current period returns null even when over
+    expect(
+      getEnvelopeAlertBanner(
+        {
+          householdId,
+          monthKey: '2026-11',
+          selectedOffset: -1,
+          envelopes: [makeEnvelope(12_000, -2_000)],
+          currentUserId: 'uid-admin',
+        },
+        testDb.db,
+      ),
+    ).toBeNull();
+
+    // Disabling 80% alerts suppresses warning but still allows over
+    testDb.db
+      .update(schema.members)
+      .set({ alert80PctEnabled: false, updatedAtMs: now + 10 })
+      .where(eq(schema.members.id, adminId))
+      .run();
+
+    expect(
+      getEnvelopeAlertBanner(
+        {
+          householdId,
+          monthKey: '2026-12',
+          selectedOffset: 0,
+          envelopes: [makeEnvelope(8_000, 2_000)],
+          currentUserId: 'uid-admin',
+        },
+        testDb.db,
+      ),
+    ).toBeNull();
+
+    expect(
+      getEnvelopeAlertBanner(
+        {
+          householdId,
+          monthKey: '2026-12',
+          selectedOffset: 0,
+          envelopes: [makeEnvelope(12_000, -2_000)],
+          currentUserId: 'uid-admin',
+        },
+        testDb.db,
+      ),
+    ).toEqual({ tier: 'over', affectedCount: 1 });
+
+    // Re-enable 80% alerts and test dismissal persistence
+    testDb.db
+      .update(schema.members)
+      .set({ alert80PctEnabled: true, updatedAtMs: now + 20 })
+      .where(eq(schema.members.id, adminId))
+      .run();
+
+    const dismissWarn = dismissBudgetAlertBanner(
+      { householdId, monthKey: '2026-12', tier: 'warning' },
+      testDb.db,
+    );
+    expect(dismissWarn.ok).toBe(true);
+
+    expect(
+      getEnvelopeAlertBanner(
+        {
+          householdId,
+          monthKey: '2026-12',
+          selectedOffset: 0,
+          envelopes: [makeEnvelope(8_500, 1_500)],
+          currentUserId: 'uid-admin',
+        },
+        testDb.db,
+      ),
+    ).toBeNull();
+
+    // Escalating to over still shows even if warning was dismissed
+    expect(
+      getEnvelopeAlertBanner(
+        {
+          householdId,
+          monthKey: '2026-12',
+          selectedOffset: 0,
+          envelopes: [makeEnvelope(12_000, -2_000)],
+          currentUserId: 'uid-admin',
+        },
+        testDb.db,
+      ),
+    ).toEqual({ tier: 'over', affectedCount: 1 });
+
+    const dismissOver = dismissBudgetAlertBanner(
+      { householdId, monthKey: '2026-12', tier: 'over' },
+      testDb.db,
+    );
+    expect(dismissOver.ok).toBe(true);
+
+    expect(
+      getEnvelopeAlertBanner(
+        {
+          householdId,
+          monthKey: '2026-12',
+          selectedOffset: 0,
+          envelopes: [makeEnvelope(12_000, -2_000)],
+          currentUserId: 'uid-admin',
+        },
+        testDb.db,
+      ),
+    ).toBeNull();
+  });
+
+  it('includes loan_payment transactions in getCategoryPeriodTransactions when includeLoanPayments is true (AC-4)', () => {
+    const dec1 = new Date(2026, 11, 1, 0, 0, 0, 0).getTime();
+    const dec10 = new Date(2026, 11, 10, 12, 0, 0, 0).getTime();
+    const jan1 = new Date(2027, 0, 1, 0, 0, 0, 0).getTime();
+
+    const loanEnvelopeRes = setLoanPaymentEnvelope(
+      { householdId, actorMemberId: adminId, categoryId: transportId },
+      testDb.db,
+    );
+    if (!loanEnvelopeRes.ok) throw new Error(loanEnvelopeRes.error.message);
+    const loanCategoryId = transportId;
+
+    const loanRes = createLoan(
+      {
+        householdId,
+        name: 'Car Loan',
+        originalPrincipalCents: 100_000,
+        dueDayOfMonth: 15,
+      },
+      testDb.db,
+    );
+    if (!loanRes.ok) throw new Error(loanRes.error.message);
+
+    const paymentRes = logLoanPayment(
+      {
+        householdId,
+        loanId: loanRes.value.id,
+        loanName: loanRes.value.name,
+        amountCents: 25_000,
+        memberId: adminId,
+        isExtraPrincipal: false,
+        occurredAtMs: dec10,
+        uid: null,
+      },
+      testDb.db,
+    );
+    expect(paymentRes.ok).toBe(true);
+
+    const excluded = getCategoryPeriodTransactions(
+      {
+        householdId,
+        categoryId: loanCategoryId,
+        startMs: dec1,
+        endMs: jan1,
+      },
+      testDb.db,
+    );
+    expect(excluded.ok).toBe(true);
+    if (excluded.ok) {
+      expect(excluded.value).toHaveLength(0);
+    }
+
+    const included = getCategoryPeriodTransactions(
+      {
+        householdId,
+        categoryId: loanCategoryId,
+        startMs: dec1,
+        endMs: jan1,
+        includeLoanPayments: true,
+      },
+      testDb.db,
+    );
+    expect(included.ok).toBe(true);
+    if (included.ok) {
+      expect(included.value).toHaveLength(1);
+      expect(included.value[0]?.amountCents).toBe(25_000);
     }
   });
 });

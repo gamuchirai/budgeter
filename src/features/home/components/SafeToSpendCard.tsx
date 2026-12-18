@@ -7,56 +7,36 @@ import { type HeroBasis } from '../queries';
 
 export interface SafeToSpendCardProps {
   readonly currencyCode: string;
-  readonly heroBasis: HeroBasis;
-  readonly budgetTargetCents: number;
-  readonly totalOutflowCents: number;
+  readonly heroBasis?: HeroBasis;
+  readonly budgetTargetCents?: number;
+  readonly totalOutflowCents?: number;
   readonly safeToSpendCents: number;
-  readonly isOver: boolean;
+  readonly isOver?: boolean;
   readonly progressRatio: number;
   readonly envelopeSummary?: {
     readonly readyToAssignCents: number;
     readonly leftInEnvelopesCents: number;
-    readonly isEnvelopeModeActive: boolean;
+    readonly isEnvelopeModeActive?: boolean;
   };
 }
 
 export function SafeToSpendCard({
   currencyCode,
-  heroBasis,
-  budgetTargetCents,
-  totalOutflowCents,
   safeToSpendCents,
-  isOver,
   progressRatio,
   envelopeSummary,
 }: SafeToSpendCardProps) {
-  const spentFormatted = formatCurrencyCents(totalOutflowCents, currencyCode);
-  const targetFormatted = formatCurrencyCents(budgetTargetCents, currencyCode);
+  const leftInEnvelopesCents = envelopeSummary?.leftInEnvelopesCents ?? safeToSpendCents;
+  const readyToAssignCents = envelopeSummary?.readyToAssignCents ?? 0;
 
-  const isEnvelopeActive = Boolean(envelopeSummary?.isEnvelopeModeActive);
-  const primaryAmountLabel = isEnvelopeActive
-    ? formatCurrencyCents(envelopeSummary!.leftInEnvelopesCents, currencyCode)
-    : heroBasis === 'none' && totalOutflowCents === 0
-      ? `${formatCurrencyCents(0, currencyCode)} left`
-      : isOver
-        ? `${formatCurrencyCents(Math.abs(safeToSpendCents), currencyCode)} over`
-        : `${formatCurrencyCents(safeToSpendCents, currencyCode)} left`;
-
-  const subtitleLabel = isEnvelopeActive
-    ? `Ready to Assign: ${formatCurrencyCents(envelopeSummary!.readyToAssignCents, currencyCode)}`
-    : heroBasis === 'budget'
-      ? `${spentFormatted} spent of ${targetFormatted} budget`
-      : heroBasis === 'income'
-        ? `${spentFormatted} spent of ${targetFormatted} income`
-        : totalOutflowCents === 0
-          ? 'Add a budget or log income to track safe to spend'
-          : `${spentFormatted} spent with no budget or income set`;
+  const primaryAmountLabel = formatCurrencyCents(leftInEnvelopesCents, currencyCode);
+  const subtitleLabel = `Ready to Assign: ${formatCurrencyCents(readyToAssignCents, currencyCode)}`;
 
   return (
     <HeroGradientCard contentStyle={{ gap: spacing.md }}>
       <View style={{ gap: spacing.xs }}>
         <AppText variant="caption" weight="semibold" tone="inverse" style={{ opacity: 0.9 }}>
-          {isEnvelopeActive ? 'Left in Envelopes' : 'Safe to Spend'}
+          Left in Envelopes
         </AppText>
         <AppText
           variant="hero"
@@ -73,7 +53,7 @@ export function SafeToSpendCard({
       <ProgressBar
         progress={progressRatio}
         variant="hero"
-        accessibilityLabel="Period safe to spend progress"
+        accessibilityLabel="Period envelope spending progress"
       />
 
       <AppText

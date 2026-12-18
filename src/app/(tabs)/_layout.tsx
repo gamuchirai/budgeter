@@ -32,7 +32,7 @@ export default function TabsLayout() {
         tabBar={renderTabBar}
       >
         <Tabs.Screen name="index" options={{ title: 'Home' }} />
-        <Tabs.Screen name="budgets" options={{ title: 'Budgets' }} />
+        <Tabs.Screen name="budgets" options={{ title: 'Envelopes' }} />
         <Tabs.Screen name="loans" options={{ title: 'Loans' }} />
         <Tabs.Screen name="activity" options={{ title: 'Activity' }} />
       </Tabs>

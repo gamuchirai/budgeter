@@ -11,7 +11,7 @@ jest.mock('../../src/features/budgets/use-budgets-dashboard', () => ({
 }));
 
 import BudgetsScreen from '../../src/app/(tabs)/budgets';
-import { type BudgetsScreenSnapshot } from '../../src/features/budgets/queries';
+import { type EnvelopeSnapshot } from '../../src/features/envelopes/queries';
 
 const basePeriod = {
   offset: 0,
@@ -24,7 +24,22 @@ const basePeriod = {
   rangeLabel: 'Dec 1 to Dec 31',
 };
 
-function makeSnapshot(overrides: Partial<BudgetsScreenSnapshot> = {}): BudgetsScreenSnapshot {
+const groceriesCat = {
+  id: 'cat-1',
+  householdId: 'hh-1',
+  name: 'Groceries',
+  kind: 'expense' as const,
+  icon: '🛒',
+  colorToken: '#34A853',
+  isDefault: true,
+  isLoanEnvelope: false,
+  sortOrder: 0,
+  createdAtMs: 1000,
+  updatedAtMs: 1000,
+  deletedAtMs: null,
+};
+
+function makeEnvelopeSnapshot(overrides: Partial<EnvelopeSnapshot> = {}): EnvelopeSnapshot {
   return {
     household: {
       id: 'hh-1',
@@ -33,7 +48,7 @@ function makeSnapshot(overrides: Partial<BudgetsScreenSnapshot> = {}): BudgetsSc
       budgetResetDay: 1,
       inviteCode: 'ABC123',
       inviteCodeUpdatedAtMs: 1000,
-      envelopeModeEnabledAtMs: null,
+      envelopeModeEnabledAtMs: 1000,
       loanEnvelopeCategoryId: null,
       createdAtMs: 1000,
       updatedAtMs: 1000,
@@ -43,30 +58,30 @@ function makeSnapshot(overrides: Partial<BudgetsScreenSnapshot> = {}): BudgetsSc
     selectedPeriod: basePeriod,
     selectedOffset: 0,
     cycleDaysRemaining: 25,
-    budgetedSpentCents: 0,
-    totalAllocatedCents: 0,
-    summaryProgressRatio: 0,
-    budgetItems: [],
-    unbudgetedItems: [],
-    expenseCategories: [
+    envelopeModeEnabledAtMs: 1000,
+    activeLoanEnvelopeCategoryId: null,
+    readyToAssignCents: 50_000,
+    leftInEnvelopesCents: 35_000,
+    totalCashRemainingCents: 85_000,
+    periodIncomeCents: 100_000,
+    periodSpentCents: 15_000,
+    unassignedSpentCents: 0,
+    envelopes: [
       {
-        id: 'cat-1',
-        householdId: 'hh-1',
-        name: 'Groceries',
-        kind: 'expense',
-        icon: '🛒',
-        colorToken: '#34A853',
-        isDefault: true,
+        category: groceriesCat,
+        splitBasisPoints: 5000,
+        carriedOverCents: 0,
+        fundedCents: 50_000,
+        transfersInCents: 0,
+        transfersOutCents: 0,
+        transfersNetCents: 0,
+        spentCents: 15_000,
+        availableCents: 35_000,
+        needsCover: false,
         isLoanEnvelope: false,
-        sortOrder: 0,
-        createdAtMs: 1000,
-        updatedAtMs: 1000,
-        deletedAtMs: null,
       },
     ],
-    copyableFromPrevCount: 0,
-    sourceMonthKey: '2026-11',
-    alertBanner: null,
+    recentTransfers: [],
     ...overrides,
   };
 }
@@ -74,14 +89,15 @@ function makeSnapshot(overrides: Partial<BudgetsScreenSnapshot> = {}): BudgetsSc
 function makeHookValue(overrides: Record<string, unknown> = {}) {
   return {
     loadState: 'ready',
-    snapshot: makeSnapshot(),
+    envelopeSnapshot: makeEnvelopeSnapshot(),
+    alertBanner: null,
+    actorMember: { id: 'mem-1', role: 'admin' },
     error: null,
     refreshing: false,
     currentDate: { year: 2026, month: 12, day: 6 },
     modalState: { type: 'closed' },
+    detailEnvelope: null,
     detailTransactions: [],
-    detailBudget: null,
-    formError: null,
     categoryFormError: null,
     isSubmitting: false,
     refresh: jest.fn(),
@@ -89,29 +105,31 @@ function makeHookValue(overrides: Record<string, unknown> = {}) {
     setSelectedPeriodOffset: jest.fn(),
     openPeriodPicker: jest.fn(),
     openDetail: jest.fn(),
-    openCreateForm: jest.fn(),
-    openEditForm: jest.fn(),
     openCategoryForm: jest.fn(),
-    closeCategoryForm: jest.fn(),
+    openEditCategoryForm: jest.fn(),
+    openSalarySplit: jest.fn(),
+    openEnvelopeTransfer: jest.fn(),
+    openSplitRules: jest.fn(),
+    softDeleteTransfer: jest.fn(),
     closeModal: jest.fn(),
-    saveBudget: jest.fn(() => true),
-    deleteBudget: jest.fn(() => true),
-    copyFromLastMonth: jest.fn(),
     dismissAlertBanner: jest.fn(),
     saveCategory: jest.fn(() => true),
     ...overrides,
   };
 }
 
-describe('BudgetsScreen', () => {
+describe('BudgetsScreen (Envelopes)', () => {
   beforeEach(() => {
     jest.clearAllMocks();
   });
 
-  it('renders loading state', async () => {
-    mockUseBudgetsDashboard.mockReturnValue(makeHookValue({ loadState: 'loading', snapshot: null }));
+  it('renders Envelopes loading state', async () => {
+    mockUseBudgetsDashboard.mockReturnValue(
+      makeHookValue({ loadState: 'loading', envelopeSnapshot: null }),
+    );
     await render(<BudgetsScreen />);
-    expect(screen.getByText('Loading category spending caps...')).toBeOnTheScreen();
+    expect(screen.getByText('Envelopes')).toBeOnTheScreen();
+    expect(screen.getByText('Loading envelope balances...')).toBeOnTheScreen();
   });
 
   it('renders retry error state', async () => {
@@ -119,196 +137,146 @@ describe('BudgetsScreen', () => {
     mockUseBudgetsDashboard.mockReturnValue(
       makeHookValue({
         loadState: 'error',
-        snapshot: null,
+        envelopeSnapshot: null,
         error: { code: 'SQLITE_ERROR', message: 'Disk full' },
         retry,
       }),
     );
     await render(<BudgetsScreen />);
+    expect(screen.getByText('Unable to load envelopes')).toBeOnTheScreen();
     expect(screen.getByText('Disk full')).toBeOnTheScreen();
     await fireEvent.press(screen.getByText('Retry'));
     expect(retry).toHaveBeenCalledTimes(1);
   });
 
-  it('renders zero-budget empty state with Copy from last month and unbudgeted spending', async () => {
-    const copyFromLastMonth = jest.fn();
-    const openCreateForm = jest.fn();
+  it('renders unified EnvelopeSummaryCard, EnvelopeCategoryCard list, and + New Envelope CTA without legacy budget copy', async () => {
+    const openCategoryForm = jest.fn();
+    const openDetail = jest.fn();
+    const openEnvelopeTransfer = jest.fn();
 
     mockUseBudgetsDashboard.mockReturnValue(
       makeHookValue({
-        snapshot: makeSnapshot({
-          copyableFromPrevCount: 2,
-          unbudgetedItems: [
+        envelopeSnapshot: makeEnvelopeSnapshot({
+          unassignedSpentCents: 2_500,
+          envelopes: [
             {
-              category: {
-                id: 'cat-2',
-                householdId: 'hh-1',
-                name: 'Kids',
-                kind: 'expense',
-                icon: '🧸',
-                colorToken: '#EC4899',
-                isDefault: true,
-                isLoanEnvelope: false,
-                sortOrder: 1,
-                createdAtMs: 1000,
-                updatedAtMs: 1000,
-                deletedAtMs: null,
-              },
-              spentCents: 5000,
+              category: groceriesCat,
+              splitBasisPoints: 5000,
+              carriedOverCents: 5_000,
+              fundedCents: 10_000,
+              transfersInCents: 0,
+              transfersOutCents: 0,
+              transfersNetCents: 0,
+              spentCents: 20_000,
+              availableCents: -5_000,
+              needsCover: true,
+              isLoanEnvelope: false,
             },
           ],
         }),
-        copyFromLastMonth,
-        openCreateForm,
-      }),
-    );
-
-    await render(<BudgetsScreen />);
-    expect(screen.getByText('$0.00 of $0.00 allocated')).toBeOnTheScreen();
-    expect(screen.getByText('Unbudgeted spending')).toBeOnTheScreen();
-    await fireEvent.press(screen.getByText('Copy from last month'));
-    expect(copyFromLastMonth).toHaveBeenCalledTimes(1);
-
-    await fireEvent.press(screen.getByText('Set budget'));
-    expect(openCreateForm).toHaveBeenCalledWith('cat-2');
-  });
-
-  it('renders populated budgets, alert banner dismissal, and category press', async () => {
-    const dismissAlertBanner = jest.fn();
-    const openDetail = jest.fn();
-    const budgetItem = {
-      budget: {
-        id: 'hh-1_cat-1_2026-12',
-        householdId: 'hh-1',
-        categoryId: 'cat-1',
-        monthKey: '2026-12',
-        limitCents: 10000,
-        createdAtMs: 1000,
-        updatedAtMs: 1000,
-        deletedAtMs: null,
-      },
-      category: {
-        id: 'cat-1',
-        householdId: 'hh-1',
-        name: 'Groceries',
-        kind: 'expense' as const,
-        icon: '🛒',
-        colorToken: '#34A853',
-        isDefault: true,
-        isLoanEnvelope: false,
-        sortOrder: 0,
-        createdAtMs: 1000,
-        updatedAtMs: 1000,
-        deletedAtMs: null,
-      },
-      spentCents: 11500,
-      limitCents: 10000,
-      remainingCents: -1500,
-      ratio: 1.15,
-      percentUsed: 115,
-      status: 'over' as const,
-    };
-
-    mockUseBudgetsDashboard.mockReturnValue(
-      makeHookValue({
-        snapshot: makeSnapshot({
-          budgetedSpentCents: 11500,
-          totalAllocatedCents: 10000,
-          summaryProgressRatio: 1,
-          budgetItems: [budgetItem],
-          alertBanner: { tier: 'over', affectedCount: 1 },
-        }),
-        dismissAlertBanner,
+        openCategoryForm,
         openDetail,
+        openEnvelopeTransfer,
       }),
     );
 
     await render(<BudgetsScreen />);
-    expect(screen.getByText('Budget alert: 1 at or over limit')).toBeOnTheScreen();
-    expect(screen.getByText('Over budget')).toBeOnTheScreen();
-    expect(screen.getByText('$15.00 over')).toBeOnTheScreen();
-    expect(screen.getByText('115% used')).toBeOnTheScreen();
 
-    await fireEvent.press(screen.getByLabelText('Dismiss budget alert'));
-    expect(dismissAlertBanner).toHaveBeenCalledTimes(1);
+    expect(screen.getByText('Envelopes')).toBeOnTheScreen();
+    expect(screen.getByText('Left in Envelopes')).toBeOnTheScreen();
+    expect(screen.getByText('Ready to Assign')).toBeOnTheScreen();
+    expect(screen.getByText('$350.00')).toBeOnTheScreen();
+    expect(screen.getByText('$500.00')).toBeOnTheScreen();
+    expect(screen.getByText('Needs Cover')).toBeOnTheScreen();
+    expect(screen.getByText('$50.00 over')).toBeOnTheScreen();
+    expect(screen.getByText('Unassigned Spending')).toBeOnTheScreen();
 
-    await fireEvent.press(screen.getByText('Groceries'));
-    expect(openDetail).toHaveBeenCalledWith('hh-1_cat-1_2026-12');
+    expect(screen.queryByText('Monthly Budgets')).toBeNull();
+    expect(screen.queryByText('No budgets')).toBeNull();
+    expect(screen.queryByText('Unbudgeted spending')).toBeNull();
+
+    await fireEvent.press(screen.getByRole('button', { name: 'New Envelope' }));
+    expect(openCategoryForm).toHaveBeenCalledTimes(1);
+
+    await fireEvent.press(screen.getByRole('button', { name: 'Cover Groceries' }));
+    expect(openEnvelopeTransfer).toHaveBeenCalledWith(null, 'cat-1');
   });
 
-  it('supports inline Delete confirmation in BudgetDetailSheet', async () => {
-    const deleteBudget = jest.fn(() => true);
-    const detailBudget = {
-      budget: {
-        id: 'hh-1_cat-1_2026-12',
-        householdId: 'hh-1',
-        categoryId: 'cat-1',
-        monthKey: '2026-12',
-        limitCents: 10000,
-        createdAtMs: 1000,
-        updatedAtMs: 1000,
-        deletedAtMs: null,
-      },
-      category: {
-        id: 'cat-1',
-        householdId: 'hh-1',
-        name: 'Groceries',
-        kind: 'expense' as const,
-        icon: '🛒',
-        colorToken: '#34A853',
-        isDefault: true,
-        isLoanEnvelope: false,
-        sortOrder: 0,
-        createdAtMs: 1000,
-        updatedAtMs: 1000,
-        deletedAtMs: null,
-      },
-      spentCents: 0,
-      limitCents: 10000,
-      remainingCents: 10000,
-      ratio: 0,
-      percentUsed: 0,
-      status: 'healthy' as const,
-    };
-
+  it('renders and dismisses envelope alert banner', async () => {
+    const dismissAlertBanner = jest.fn();
     mockUseBudgetsDashboard.mockReturnValue(
       makeHookValue({
-        snapshot: makeSnapshot({ budgetItems: [detailBudget] }),
-        modalState: { type: 'detail', budgetId: 'hh-1_cat-1_2026-12' },
-        detailBudget,
-        detailTransactions: [],
-        deleteBudget,
+        alertBanner: { tier: 'warning', affectedCount: 2 },
+        dismissAlertBanner,
       }),
     );
 
     await render(<BudgetsScreen />);
-    expect(screen.getByText('No expenses in this category yet')).toBeOnTheScreen();
-    await fireEvent.press(screen.getByLabelText('Delete budget'));
-    await fireEvent.press(screen.getByLabelText('Confirm Delete'));
-    expect(deleteBudget).toHaveBeenCalledWith('hh-1_cat-1_2026-12');
+    expect(screen.getByText('Envelope warning: 2 near limit (80%+)')).toBeOnTheScreen();
+    await fireEvent.press(screen.getByRole('button', { name: 'Dismiss envelope alert' }));
+    expect(dismissAlertBanner).toHaveBeenCalledTimes(1);
   });
 
-  it('preserves draft amount across CategoryFormModal handoff', async () => {
+  it('renders envelope detail sheet with edit trigger and without Edit Limit or Delete budget', async () => {
+    const detailEnvelope = makeEnvelopeSnapshot().envelopes[0];
+    const openEditCategoryForm = jest.fn();
+    mockUseBudgetsDashboard.mockReturnValue(
+      makeHookValue({
+        modalState: { type: 'detail', categoryId: 'cat-1' },
+        detailEnvelope,
+        openEditCategoryForm,
+        detailTransactions: [
+          {
+            id: 'tx-1',
+            title: 'Fresh Market',
+            occurredAtMs: new Date(2026, 11, 6, 12, 0, 0, 0).getTime(),
+            amountCents: 15_000,
+            hasReceipt: false,
+            memberInitial: 'A',
+            memberColor: '#3B28CC',
+            memberDisplayName: 'Alex',
+          },
+        ],
+      }),
+    );
+
+    await render(<BudgetsScreen />);
+    expect(screen.getByText('Envelope details')).toBeOnTheScreen();
+    expect(screen.getByText('Fresh Market')).toBeOnTheScreen();
+    expect(screen.queryByText('Edit Limit')).toBeNull();
+    expect(screen.queryByText('Delete budget')).toBeNull();
+
+    await fireEvent.press(screen.getByRole('button', { name: 'Edit Groceries envelope' }));
+    expect(openEditCategoryForm).toHaveBeenCalledWith(detailEnvelope.category);
+  });
+
+  it('renders CategoryFormModal in edit mode prefilled with envelope name and saves changes', async () => {
     const saveCategory = jest.fn(() => true);
     mockUseBudgetsDashboard.mockReturnValue(
       makeHookValue({
         modalState: {
           type: 'category_form',
-          returnDraftAmountText: '250.00',
-          previousCategoryId: 'cat-1',
+          mode: 'edit',
+          categoryId: 'cat-1',
+          initialName: 'Groceries',
+          initialIcon: '🛒',
+          initialColorToken: '#34A853',
         },
         saveCategory,
       }),
     );
 
     await render(<BudgetsScreen />);
-    await fireEvent.changeText(screen.getByLabelText('Category name'), 'Pet Care');
-    await fireEvent.press(screen.getByText('Save Category'));
+    expect(screen.getByText('Edit Envelope')).toBeOnTheScreen();
+    const input = screen.getByLabelText('Envelope name');
+    expect(input.props.value).toBe('Groceries');
+
+    await fireEvent.changeText(input, 'Food & Market');
+    await fireEvent.press(screen.getByRole('button', { name: 'Save Changes' }));
     expect(saveCategory).toHaveBeenCalledWith({
-      name: 'Pet Care',
-      icon: '🛍️',
-      colorToken: '#3B82F6',
-      returnDraftAmountText: '250.00',
+      name: 'Food & Market',
+      icon: '🛒',
+      colorToken: '#34A853',
     });
   });
 });

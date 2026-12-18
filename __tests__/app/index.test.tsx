@@ -114,14 +114,19 @@ describe('HomeDashboardScreen', () => {
           { ...basePeriod, offset: -1, monthKey: '2026-01', label: 'January 2026' },
         ],
         selectedPeriod: basePeriod,
-        totalBudgetedCents: 500000,
+        totalBudgetedCents: 0,
         periodIncomeCents: 680000,
         totalOutflowCents: 345000,
-        heroBasis: 'budget',
-        budgetTargetCents: 500000,
+        heroBasis: 'income',
+        budgetTargetCents: 680000,
         safeToSpendCents: 155000,
         isOver: false,
         progressRatio: 0.69,
+        envelopeSummary: {
+          leftInEnvelopesCents: 155000,
+          readyToAssignCents: 180000,
+          isEnvelopeModeActive: true,
+        },
         loanReminder: {
           loanId: 'l1',
           name: 'Car Loan',
@@ -152,7 +157,7 @@ describe('HomeDashboardScreen', () => {
 
     await render(<HomeDashboardScreen />);
 
-    expect(screen.getByTestId('home-safe-to-spend-value')).toHaveTextContent('$1,550.00 left');
+    expect(screen.getByTestId('home-safe-to-spend-value')).toHaveTextContent('$1,550.00');
     expect(screen.getByTestId('home-income-pill-value')).toHaveTextContent('+$6,800.00');
     expect(screen.getByTestId('home-expenses-pill-value')).toHaveTextContent('-$3,450.00');
     expect(screen.getByTestId('home-period-range-caption')).toHaveTextContent('Feb 1 to Feb 28');

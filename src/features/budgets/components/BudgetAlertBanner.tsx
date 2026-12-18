@@ -21,8 +21,8 @@ export function BudgetAlertBanner({ banner, onDismiss }: BudgetAlertBannerProps)
   const iconColor = isOver ? colors.expenseText : colors.badgeWarnText;
 
   const message = isOver
-    ? `Budget alert: ${banner.affectedCount} at or over limit`
-    : `Budget warning: ${banner.affectedCount} near limit (80%+)`;
+    ? `Envelope alert: ${banner.affectedCount} need cover`
+    : `Envelope warning: ${banner.affectedCount} near limit (80%+)`;
 
   return (
     <View
@@ -51,7 +51,7 @@ export function BudgetAlertBanner({ banner, onDismiss }: BudgetAlertBannerProps)
       <Pressable
         onPress={onDismiss}
         accessibilityRole="button"
-        accessibilityLabel="Dismiss budget alert"
+        accessibilityLabel="Dismiss envelope alert"
         style={{
           minHeight: spacing.minTouch,
           minWidth: spacing.minTouch,

@@ -172,7 +172,7 @@ export function HouseholdSettingsSheet({
         </View>
 
         <View style={{ gap: spacing.sm }}>
-          <AppText variant="sectionHeading">Budget reset day</AppText>
+          <AppText variant="sectionHeading">Envelope reset day</AppText>
           <AppText variant="meta" tone="secondary">
             Choose any day from 1 through 31. Shorter months use their final day.
           </AppText>
@@ -187,12 +187,12 @@ export function HouseholdSettingsSheet({
             <Button
               label="−"
               variant="secondary"
-              accessibilityLabel="Decrease budget reset day"
+              accessibilityLabel="Decrease envelope reset day"
               disabled={draftResetDay <= 1 || isSubmitting}
               onPress={() => setDraftResetDay((day) => Math.max(1, day - 1))}
             />
             <View
-              accessibilityLabel={`Budget reset day ${draftResetDay}`}
+              accessibilityLabel={`Envelope reset day ${draftResetDay}`}
               style={{
                 flex: 1,
                 minHeight: spacing.minTouch,
@@ -209,7 +209,7 @@ export function HouseholdSettingsSheet({
             <Button
               label="+"
               variant="secondary"
-              accessibilityLabel="Increase budget reset day"
+              accessibilityLabel="Increase envelope reset day"
               disabled={draftResetDay >= 31 || isSubmitting}
               onPress={() => setDraftResetDay((day) => Math.min(31, day + 1))}
             />

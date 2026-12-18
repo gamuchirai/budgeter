@@ -41,7 +41,7 @@ import { formatCurrencyCents } from '@/lib/currency';
 import { clearInteractionMark, markInteractionStage } from '@/lib/interaction-perf';
 import { createLogger } from '@/lib/logger';
 import { formatShortCalendarDate, toLocalCalendarDate } from '@/lib/period';
-import { useAppStore } from '@/store/app-store';
+import { queryAtRevision, useAppStore } from '@/store/app-store';
 import { colors, radii, shadows, spacing } from '@/theme/tokens';
 import { resolveActiveHouseholdContext } from '../context';
 import { formatActivityDayHeader } from '../date-labels';
@@ -81,8 +81,9 @@ export function TransactionDetailSheet() {
     if (!activeDetailTransactionId) {
       return { status: 'closed' as const, detail: null, currencyCode: 'USD' };
     }
-    void dataRevision;
-    const ctxRes = resolveActiveHouseholdContext(readCurrentUid());
+    const ctxRes = queryAtRevision(dataRevision, () =>
+      resolveActiveHouseholdContext(readCurrentUid()),
+    );
     if (!ctxRes.ok || !ctxRes.value) {
       return { status: 'no_context' as const, detail: null, currencyCode: 'USD' };
     }

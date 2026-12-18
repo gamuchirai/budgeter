@@ -1,6 +1,7 @@
 import { and, asc, desc, eq, isNull, lt } from 'drizzle-orm';
 import { db, type HearthDatabase } from '../../db/client';
 import {
+  budgetAlertDismissals,
   categories,
   envelopeSplitRules,
   envelopeTransfers,
@@ -10,6 +11,8 @@ import {
   type EnvelopeTransferRow,
   type HouseholdRow,
 } from '../../db/schema';
+import { type BudgetAlertTier } from '../budgets/alerts';
+import { type BudgetAlertBannerState } from '../budgets/queries';
 import {
   getBudgetPeriodWindow,
   getCycleDaysRemaining,
@@ -92,14 +95,27 @@ export function getEnvelopeSnapshot(
       return storageErr('NOT_FOUND', 'Active household not found.');
     }
 
-    const periods = listSelectablePeriods(params.currentDate, household.budgetResetDay, 12);
+    let periods: SelectablePeriod[];
+    try {
+      periods = listSelectablePeriods(params.currentDate, household.budgetResetDay, 13);
+    } catch (cause) {
+      return storageErr(
+        'VALIDATION_ERROR',
+        cause instanceof Error ? cause.message : 'Invalid household budget reset day',
+        cause,
+      );
+    }
+
     const selectableSelected: SelectablePeriod =
       periods.find((p) => p.offset === selectedOffset) ?? {
         ...getBudgetPeriodWindow(params.currentDate, household.budgetResetDay),
         offset: 0,
       };
 
-    const cycleDaysRemaining = getCycleDaysRemaining(params.currentDate, household.budgetResetDay);
+    const cycleDaysRemaining =
+      selectedOffset === 0
+        ? getCycleDaysRemaining(params.currentDate, selectableSelected.endMs)
+        : 0;
 
     const activeExpenseCategories = dbInstance
       .select()
@@ -219,5 +235,77 @@ export function getEnvelopeSnapshot(
     });
   } catch (cause) {
     return toStorageFailure(cause, 'Failed to load envelope snapshot');
+  }
+}
+
+/**
+ * Computes the active `Needs Cover` (`over`) or `80%` (`warning`) alert banner
+ * directly from `envelopeSnapshot.envelopes` and `budgetAlertDismissals`.
+ */
+export function getEnvelopeAlertBanner(
+  params: {
+    readonly householdId: string;
+    readonly monthKey: string;
+    readonly selectedOffset: number;
+    readonly envelopes: readonly EnvelopeCategoryComputation[];
+    readonly currentUserId: string | null;
+  },
+  dbInstance: HearthDatabase = db,
+): BudgetAlertBannerState | null {
+  if (params.selectedOffset !== 0) {
+    return null;
+  }
+
+  try {
+    let alert80PctEnabled = true;
+    if (params.currentUserId) {
+      const currentMember = dbInstance
+        .select({ alert80PctEnabled: members.alert80PctEnabled })
+        .from(members)
+        .where(
+          and(
+            eq(members.householdId, params.householdId),
+            eq(members.userId, params.currentUserId),
+            isNull(members.deletedAtMs),
+          ),
+        )
+        .get();
+      if (currentMember) {
+        alert80PctEnabled = currentMember.alert80PctEnabled;
+      }
+    }
+
+    const overCount = params.envelopes.filter((item) => item.availableCents < 0).length;
+    const warningCount = params.envelopes.filter((item) => {
+      if (item.availableCents < 0) {
+        return false;
+      }
+      const totalFunds = item.availableCents + item.spentCents;
+      return totalFunds > 0 && item.spentCents * 5 >= totalFunds * 4;
+    }).length;
+
+    const activeTier: BudgetAlertTier | 'none' =
+      overCount > 0 ? 'over' : alert80PctEnabled && warningCount > 0 ? 'warning' : 'none';
+
+    if (activeTier === 'none') {
+      return null;
+    }
+
+    const dismissal = dbInstance
+      .select({ dismissedTier: budgetAlertDismissals.dismissedTier })
+      .from(budgetAlertDismissals)
+      .where(eq(budgetAlertDismissals.id, `${params.householdId}_${params.monthKey}`))
+      .get();
+
+    const dismissedTier = dismissal?.dismissedTier ?? null;
+    if (activeTier === 'over' && dismissedTier !== 'over') {
+      return { tier: 'over', affectedCount: overCount };
+    }
+    if (activeTier === 'warning' && dismissedTier === null) {
+      return { tier: 'warning', affectedCount: warningCount + overCount };
+    }
+    return null;
+  } catch {
+    return null;
   }
 }

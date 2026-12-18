@@ -1,5 +1,5 @@
 import { useMemo } from 'react';
-import { useAppStore } from '@/store/app-store';
+import { queryAtRevision, useAppStore } from '@/store/app-store';
 import { resolveActiveHouseholdContext } from '../../transactions/context';
 import { SalarySplitSheet } from './SalarySplitSheet';
 
@@ -13,11 +13,10 @@ export function GlobalSalarySplitSheet() {
   const dataRevision = useAppStore((s) => s.dataRevision);
 
   const context = useMemo(() => {
-    void dataRevision;
     if (!prompt) {
       return null;
     }
-    const res = resolveActiveHouseholdContext();
+    const res = queryAtRevision(dataRevision, () => resolveActiveHouseholdContext());
     return res.ok ? res.value : null;
   }, [prompt, dataRevision]);
 

@@ -30,6 +30,12 @@ const DEFAULT_ACCENT = '#3B82F6';
 
 export interface CategoryFormModalProps {
   readonly visible: boolean;
+  readonly mode?: 'create' | 'edit';
+  readonly initialValues?: {
+    readonly name: string;
+    readonly icon: string;
+    readonly colorToken: string;
+  };
   readonly error: string | null;
   readonly isSubmitting: boolean;
   readonly onSave: (input: {
@@ -41,7 +47,7 @@ export interface CategoryFormModalProps {
 }
 
 /**
- * Sequential modal for creating a custom `expense` category from `BudgetFormSheet`.
+ * Sequential modal for creating or editing an expense envelope category.
  */
 export function CategoryFormModal(props: CategoryFormModalProps) {
   return (
@@ -52,15 +58,20 @@ export function CategoryFormModal(props: CategoryFormModalProps) {
 }
 
 function CategoryFormContent({
+  mode = 'create',
+  initialValues,
   error,
   isSubmitting,
   onSave,
   onClose,
 }: CategoryFormModalProps) {
-  const [name, setName] = useState('');
-  const [selectedEmoji, setSelectedEmoji] = useState<string>(DEFAULT_EMOJI);
-  const [selectedColor, setSelectedColor] = useState<string>(DEFAULT_ACCENT);
+  const [name, setName] = useState(initialValues?.name ?? '');
+  const [selectedEmoji, setSelectedEmoji] = useState<string>(initialValues?.icon ?? DEFAULT_EMOJI);
+  const [selectedColor, setSelectedColor] = useState<string>(
+    initialValues?.colorToken ?? DEFAULT_ACCENT,
+  );
   const { topInset, bottomPadding } = useOverlayInsets();
+  const isEdit = mode === 'edit';
 
   return (
       <KeyboardAvoidingView
@@ -102,11 +113,11 @@ function CategoryFormContent({
           </View>
 
           <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
-            <AppText variant="title">New Expense Category</AppText>
+            <AppText variant="title">{isEdit ? 'Edit Envelope' : 'New Envelope'}</AppText>
             <Pressable
               onPress={onClose}
               accessibilityRole="button"
-              accessibilityLabel="Close category form"
+              accessibilityLabel="Close envelope form"
               style={{
                 minWidth: spacing.minTouch,
                 minHeight: spacing.minTouch,
@@ -137,12 +148,12 @@ function CategoryFormContent({
           ) : null}
 
           <TextInputField
-            label="Category name"
+            label="Envelope name"
             value={name}
             onChangeText={setName}
             maxLength={40}
             placeholder="e.g. Pet Care"
-            accessibilityLabel="Category name"
+            accessibilityLabel="Envelope name"
           />
 
           <View style={{ gap: spacing.xs }}>
@@ -218,7 +229,7 @@ function CategoryFormContent({
           <View style={{ flexDirection: 'row', gap: spacing.sm, paddingTop: spacing.xs }}>
             <Button label="Cancel" variant="secondary" onPress={onClose} style={{ flex: 1 }} />
             <Button
-              label="Save Category"
+              label={isEdit ? 'Save Changes' : 'Save Envelope'}
               variant="primary"
               disabled={name.trim().length === 0 || isSubmitting}
               loading={isSubmitting}

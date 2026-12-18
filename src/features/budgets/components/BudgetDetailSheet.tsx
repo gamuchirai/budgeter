@@ -1,4 +1,3 @@
-import { useState } from 'react';
 import { Modal, Pressable, ScrollView, View } from 'react-native';
 
 import {
@@ -9,66 +8,60 @@ import {
   ProgressBar,
   useOverlayInsets,
 } from '@/components/ui';
-import { formatCurrencyCents } from '@/lib/currency';
+import { type CategoryRow } from '@/db/schema';
 import { type EnvelopeCategoryComputation } from '@/features/envelopes/math';
 import { type EnvelopeTransferDetail } from '@/features/envelopes/queries';
+import { formatCurrencyCents } from '@/lib/currency';
 import { formatRelativeCalendarDate, type LocalCalendarDate } from '@/lib/period';
 import { colors, radii, shadows, spacing } from '@/theme/tokens';
-import { type BudgetCategoryItem, type CategoryPeriodTransaction } from '../queries';
+import { type CategoryPeriodTransaction } from '../queries';
 
 export interface BudgetDetailSheetProps {
   readonly visible: boolean;
-  readonly item: BudgetCategoryItem | null;
+  readonly envelopeItem: EnvelopeCategoryComputation | null;
   readonly transactions: readonly CategoryPeriodTransaction[];
   readonly currentDate: LocalCalendarDate;
   readonly currencyCode: string;
-  readonly isSubmitting: boolean;
-  readonly onEditLimit: (item: BudgetCategoryItem) => void;
-  readonly onDelete: (budgetId: string) => void;
   readonly onClose: () => void;
-  readonly envelopeItem?: EnvelopeCategoryComputation | null;
+  readonly onEditEnvelope?: (category: CategoryRow) => void;
   readonly envelopeTransfers?: readonly EnvelopeTransferDetail[];
   readonly onSoftDeleteTransfer?: (transferId: string) => void;
   readonly onOpenTransfer?: (categoryId: string) => void;
 }
 
 /**
- * Sequential detail modal for a category budget: shows progress, `Edit Limit`,
- * inline `Delete` -> `Confirm Delete` / `Cancel`, and up to 100 period expenses.
+ * Sequential detail modal for an envelope: displays `Available`, `Carried over`,
+ * `Funded`, `Transfers` with **Transfer** CTA and inline soft delete, and up to 100
+ * period expenses (including `loan_payment` transactions for loan envelopes).
  */
 export function BudgetDetailSheet({
   visible,
-  item,
+  envelopeItem,
   transactions,
   currentDate,
   currencyCode,
-  isSubmitting,
-  onEditLimit,
-  onDelete,
   onClose,
-  envelopeItem,
+  onEditEnvelope,
   envelopeTransfers = [],
   onSoftDeleteTransfer,
   onOpenTransfer,
 }: BudgetDetailSheetProps) {
-  const [confirmingBudgetId, setConfirmingBudgetId] = useState<string | null>(null);
   const { topInset, bottomPadding } = useOverlayInsets();
 
-  if (!item) {
+  if (!envelopeItem) {
     return null;
   }
 
-  const confirmingDelete = visible && confirmingBudgetId === item.budget.id;
-  const handleClose = () => {
-    setConfirmingBudgetId(null);
-    onClose();
-  };
-
-  const spentFormatted = formatCurrencyCents(item.spentCents, currencyCode);
-  const limitFormatted = formatCurrencyCents(item.limitCents, currencyCode);
+  const totalFundsCents = envelopeItem.availableCents + envelopeItem.spentCents;
+  const progressRatio = envelopeItem.spentCents / Math.max(1, totalFundsCents);
+  const isOver = envelopeItem.availableCents < 0 || envelopeItem.needsCover;
+  const availableLabel = isOver
+    ? `${formatCurrencyCents(Math.abs(envelopeItem.availableCents), currencyCode)} over`
+    : `${formatCurrencyCents(envelopeItem.availableCents, currencyCode)} left`;
+  const spentFormatted = formatCurrencyCents(envelopeItem.spentCents, currencyCode);
 
   return (
-    <Modal visible={visible} transparent animationType="slide" onRequestClose={handleClose}>
+    <Modal visible={visible} transparent animationType="slide" onRequestClose={onClose}>
       <View
         style={{
           flex: 1,
@@ -80,8 +73,8 @@ export function BudgetDetailSheet({
         <Pressable
           style={{ flex: 1 }}
           accessibilityRole="button"
-          accessibilityLabel="Dismiss budget details"
-          onPress={handleClose}
+          accessibilityLabel="Dismiss envelope details"
+          onPress={onClose}
         />
         <View
           style={{
@@ -115,7 +108,15 @@ export function BudgetDetailSheet({
               gap: spacing.md,
             }}
           >
-            <View style={{ flex: 1, minWidth: 0, flexDirection: 'row', alignItems: 'center', gap: spacing.md }}>
+            <View
+              style={{
+                flex: 1,
+                minWidth: 0,
+                flexDirection: 'row',
+                alignItems: 'center',
+                gap: spacing.md,
+              }}
+            >
               <View
                 style={{
                   width: 44,
@@ -127,160 +128,96 @@ export function BudgetDetailSheet({
                   flexShrink: 0,
                 }}
               >
-                <AppText variant="sectionHeading">{item.category.icon}</AppText>
+                <AppText variant="sectionHeading">{envelopeItem.category.icon}</AppText>
               </View>
               <View style={{ flex: 1, minWidth: 0, gap: 2 }}>
-                <AppText variant="title" numberOfLines={1}>
-                  {item.category.name}
+                <AppText variant="caption" tone="secondary" numberOfLines={1}>
+                  Envelope details
                 </AppText>
-                <AppText variant="meta" tone="secondary" tabular numberOfLines={1}>
-                  {spentFormatted} / {limitFormatted} ({item.percentUsed}% used)
+                <AppText variant="title" numberOfLines={1}>
+                  {envelopeItem.category.name}
+                </AppText>
+                <AppText
+                  variant="meta"
+                  tone={isOver ? 'expense' : 'secondary'}
+                  tabular
+                  numberOfLines={1}
+                >
+                  {availableLabel} · {spentFormatted} spent
                 </AppText>
               </View>
             </View>
 
-            <Pressable
-              onPress={handleClose}
-              accessibilityRole="button"
-              accessibilityLabel="Close budget details"
-              style={{
-                minWidth: spacing.minTouch,
-                minHeight: spacing.minTouch,
-                alignItems: 'center',
-                justifyContent: 'center',
-                borderRadius: radii.full,
-              }}
-            >
-              <Icon name="close" size={20} color={colors.textSecondary} />
-            </Pressable>
+            <View style={{ flexDirection: 'row', alignItems: 'center', gap: spacing.xs }}>
+              {onEditEnvelope ? (
+                <Pressable
+                  onPress={() => onEditEnvelope(envelopeItem.category)}
+                  accessibilityRole="button"
+                  accessibilityLabel={`Edit ${envelopeItem.category.name} envelope`}
+                  style={{
+                    minWidth: spacing.minTouch,
+                    minHeight: spacing.minTouch,
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    borderRadius: radii.full,
+                  }}
+                >
+                  <Icon name="pencil" size={18} color={colors.textSecondary} />
+                </Pressable>
+              ) : null}
+              <Pressable
+                onPress={onClose}
+                accessibilityRole="button"
+                accessibilityLabel="Close envelope details"
+                style={{
+                  minWidth: spacing.minTouch,
+                  minHeight: spacing.minTouch,
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  borderRadius: radii.full,
+                }}
+              >
+                <Icon name="close" size={20} color={colors.textSecondary} />
+              </Pressable>
+            </View>
           </View>
 
           <ProgressBar
-            progress={item.ratio}
+            progress={progressRatio}
             tone="auto"
-            accessibilityLabel={`${item.category.name} budget progress`}
+            accessibilityLabel={`${envelopeItem.category.name} envelope progress`}
           />
 
-          {confirmingDelete ? (
-            <View
-              style={{
-                flexDirection: 'row',
-                alignItems: 'center',
-                justifyContent: 'space-between',
-                gap: spacing.sm,
-                padding: spacing.md,
-                borderRadius: radii.pillCard,
-                backgroundColor: colors.badgeDangerBg,
-                borderWidth: 1,
-                borderColor: colors.badgeDangerBorder,
-              }}
-            >
-              <AppText variant="meta" weight="semibold" tone="expense" style={{ flex: 1 }}>
-                Remove this monthly budget?
+          <View
+            style={{
+              flexDirection: 'row',
+              alignItems: 'center',
+              justifyContent: 'space-between',
+              backgroundColor: colors.surfaceMuted,
+              borderRadius: radii.input,
+              paddingHorizontal: spacing.md,
+              paddingVertical: spacing.sm,
+              gap: spacing.sm,
+            }}
+          >
+            <View style={{ flex: 1, minWidth: 0, gap: 2 }}>
+              <AppText variant="caption" weight="semibold" tabular>
+                Available: {formatCurrencyCents(envelopeItem.availableCents, currencyCode)}
               </AppText>
-              <View style={{ flexDirection: 'row', gap: spacing.sm }}>
-                <Pressable
-                  onPress={() => setConfirmingBudgetId(null)}
-                  accessibilityRole="button"
-                  accessibilityLabel="Cancel delete"
-                  style={{
-                    minHeight: spacing.minTouch,
-                    minWidth: spacing.minTouch,
-                    paddingHorizontal: spacing.md,
-                    borderRadius: radii.full,
-                    backgroundColor: colors.bgCard,
-                    alignItems: 'center',
-                    justifyContent: 'center',
-                  }}
-                >
-                  <AppText variant="caption" weight="semibold">
-                    Cancel
-                  </AppText>
-                </Pressable>
-                <Pressable
-                  onPress={() => onDelete(item.budget.id)}
-                  disabled={isSubmitting}
-                  accessibilityRole="button"
-                  accessibilityLabel="Confirm Delete"
-                  style={{
-                    minHeight: spacing.minTouch,
-                    minWidth: spacing.minTouch,
-                    paddingHorizontal: spacing.md,
-                    borderRadius: radii.full,
-                    backgroundColor: colors.coral,
-                    alignItems: 'center',
-                    justifyContent: 'center',
-                  }}
-                >
-                  <AppText variant="caption" weight="bold" tone="inverse">
-                    Confirm Delete
-                  </AppText>
-                </Pressable>
-              </View>
+              <AppText variant="micro" tone="secondary" tabular>
+                Carried over {formatCurrencyCents(envelopeItem.carriedOverCents, currencyCode)} ·
+                Funded {formatCurrencyCents(envelopeItem.fundedCents, currencyCode)} · Transfers{' '}
+                {formatCurrencyCents(envelopeItem.transfersNetCents, currencyCode)}
+              </AppText>
             </View>
-          ) : (
-            <View style={{ flexDirection: 'row', gap: spacing.sm }}>
+            {onOpenTransfer ? (
               <Button
-                label="Edit Limit"
+                label="Transfer"
                 variant="secondary"
-                onPress={() => {
-                  setConfirmingBudgetId(null);
-                  onEditLimit(item);
-                }}
-                style={{ flex: 1 }}
+                onPress={() => onOpenTransfer(envelopeItem.category.id)}
               />
-              <Pressable
-                onPress={() => setConfirmingBudgetId(item.budget.id)}
-                accessibilityRole="button"
-                accessibilityLabel="Delete budget"
-                style={{
-                  minHeight: spacing.minTouch,
-                  minWidth: 88,
-                  paddingHorizontal: spacing.lg,
-                  borderRadius: radii.cta,
-                  backgroundColor: colors.badgeDangerBg,
-                  alignItems: 'center',
-                  justifyContent: 'center',
-                }}
-              >
-                <AppText variant="cta" tone="expense">
-                  Delete
-                </AppText>
-              </Pressable>
-            </View>
-          )}
-
-          {envelopeItem ? (
-            <View
-              style={{
-                flexDirection: 'row',
-                alignItems: 'center',
-                justifyContent: 'space-between',
-                backgroundColor: colors.surfaceMuted,
-                borderRadius: radii.input,
-                paddingHorizontal: spacing.md,
-                paddingVertical: spacing.sm,
-                gap: spacing.sm,
-              }}
-            >
-              <View style={{ flex: 1, gap: 2 }}>
-                <AppText variant="caption" weight="semibold" tabular>
-                  Envelope Available: {formatCurrencyCents(envelopeItem.availableCents, currencyCode)}
-                </AppText>
-                <AppText variant="micro" tone="secondary" tabular>
-                  Carried over {formatCurrencyCents(envelopeItem.carriedOverCents, currencyCode)} · Funded{' '}
-                  {formatCurrencyCents(envelopeItem.fundedCents, currencyCode)}
-                </AppText>
-              </View>
-              {onOpenTransfer ? (
-                <Button
-                  label="Transfer"
-                  variant="secondary"
-                  onPress={() => onOpenTransfer(item.category.id)}
-                />
-              ) : null}
-            </View>
-          ) : null}
+            ) : null}
+          </View>
 
           <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
             <AppText variant="sectionHeading">Expenses this period</AppText>
@@ -297,7 +234,7 @@ export function BudgetDetailSheet({
                 }}
               >
                 <AppText variant="body" tone="secondary">
-                  No expenses in this category yet
+                  No expenses in this envelope yet
                 </AppText>
               </View>
             ) : (
@@ -333,7 +270,12 @@ export function BudgetDetailSheet({
 
                     <View style={{ flex: 1, minWidth: 0 }}>
                       <View style={{ flexDirection: 'row', alignItems: 'center', gap: spacing.xs }}>
-                        <AppText variant="body" weight="medium" numberOfLines={1} style={{ flexShrink: 1 }}>
+                        <AppText
+                          variant="body"
+                          weight="medium"
+                          numberOfLines={1}
+                          style={{ flexShrink: 1 }}
+                        >
                           {tx.title}
                         </AppText>
                         {tx.hasReceipt ? (
@@ -341,11 +283,18 @@ export function BudgetDetailSheet({
                         ) : null}
                       </View>
                       <AppText variant="caption" tone="secondary" numberOfLines={1}>
-                        {formatRelativeCalendarDate(tx.occurredAtMs, currentDate)} · {tx.memberDisplayName}
+                        {formatRelativeCalendarDate(tx.occurredAtMs, currentDate)} ·{' '}
+                        {tx.memberDisplayName}
                       </AppText>
                     </View>
 
-                    <AppText variant="meta" weight="semibold" tone="expense" tabular style={{ flexShrink: 0 }}>
+                    <AppText
+                      variant="meta"
+                      weight="semibold"
+                      tone="expense"
+                      tabular
+                      style={{ flexShrink: 0 }}
+                    >
                       -{formatCurrencyCents(tx.amountCents, currencyCode)}
                     </AppText>
                   </View>
@@ -355,9 +304,9 @@ export function BudgetDetailSheet({
 
             {envelopeTransfers.length > 0 ? (
               <View style={{ marginTop: spacing.md, gap: spacing.xs }}>
-                <AppText variant="sectionHeading">Envelope transfers</AppText>
+                <AppText variant="sectionHeading">Transfers</AppText>
                 {envelopeTransfers.map((tr) => {
-                  const isInbound = tr.transfer.toCategoryId === item.category.id;
+                  const isInbound = tr.transfer.toCategoryId === envelopeItem.category.id;
                   const counterparty = isInbound
                     ? tr.fromCategoryName ?? 'Ready to Assign'
                     : tr.toCategoryName ?? 'Ready to Assign';

@@ -62,7 +62,7 @@ describe('HearthTabBar', () => {
     expect(fabContainer.props.pointerEvents).toBeUndefined();
 
     expect(screen.getByText('Home')).toBeOnTheScreen();
-    expect(screen.getByText('Budgets')).toBeOnTheScreen();
+    expect(screen.getByText('Envelopes')).toBeOnTheScreen();
     expect(screen.getByText('Loans')).toBeOnTheScreen();
     expect(screen.getByText('Activity')).toBeOnTheScreen();
 

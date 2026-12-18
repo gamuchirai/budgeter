@@ -163,6 +163,32 @@ export function updateCategory(
         return storageErr('NOT_FOUND', 'Category not found.');
       }
 
+      if (input.name && input.name.trim().toLowerCase() !== existing.name.trim().toLowerCase()) {
+        const siblings = tx
+          .select({ id: categories.id, name: categories.name })
+          .from(categories)
+          .where(
+            and(
+              eq(categories.householdId, existing.householdId),
+              eq(categories.kind, existing.kind),
+              isNull(categories.deletedAtMs),
+            ),
+          )
+          .all();
+
+        const normalizedName = input.name.trim().toLowerCase();
+        if (
+          siblings.some(
+            (row) => row.id !== existing.id && row.name.trim().toLowerCase() === normalizedName,
+          )
+        ) {
+          return storageErr(
+            'CONSTRAINT_ERROR',
+            `A ${existing.kind} category named "${input.name}" already exists.`,
+          );
+        }
+      }
+
       const updatedAtMs = nextMonotonicTimestamp(existing.updatedAtMs);
       const updated: CategoryRow = {
         ...existing,
