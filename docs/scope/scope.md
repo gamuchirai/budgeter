@@ -260,15 +260,15 @@ Spec [0016](../specs/0016-budgets-envelope-ui-consolidation/index.md) · code in
 Update `design.md` tokens, base UI primitives, and tab layouts (Home, Activity, Envelopes, Loans, and `HearthTabBar`) to the soft lavender and periwinkle indigo aesthetic from your reference image, adding the shared top bar (`ScreenHeader`), `HomeAlertsSheet`, and `ActivityFilterSheet` without changing underlying data or money math.
 **Done when:** Home, Activity, Envelopes, Loans, and the bottom tab bar match the refreshed aesthetic and top bar navigation with all unit, RNTL, lint, and typecheck checks passing.
 - [x] Design it (spec): `/architect ui aesthetic refresh & top bars`
-- [ ] Build it: `/develop ui aesthetic refresh & top bars`
+- [x] Build it: `/develop ui aesthetic refresh & top bars`
   - [x] Update `design.md`, `tokens.json`, `Card`, `HeroGradientCard`, `SegmentedControl`, `Icon`, and add `ScreenHeader` (AC-1, AC-2)
   - [x] Restyle Home (`HomeHeader`, `SafeToSpendCard`, `SummaryPills`, `RecentTransactionsCard`) and add `HomeAlertsSheet` (AC-3, AC-7)
   - [x] Restyle `Activity` with back/filter top bar, 3 tab segmented pill, contiguous day cards, and `ActivityFilterSheet` (AC-4, AC-7)
   - [x] Restyle `Envelopes`, `Loans`, and `HearthTabBar` with `ScreenHeader`, overflow menu, and circular icon badges (AC-5, AC-6, AC-7)
-  - [ ] Update and pass Jest / RNTL test suites, lint, and typecheck (AC-1 to AC-7)
+  - [x] Update and pass Jest / RNTL test suites, lint, and typecheck (AC-1 to AC-7)
 - [ ] Verify it: `/check verify ui aesthetic refresh & top bars`
 - [ ] Test it: `/test ui aesthetic refresh & top bars`
-Spec [0017](../specs/0017-ui-aesthetic-refresh-top-bars.md)
+Spec [0017](../specs/0017-ui-aesthetic-refresh-top-bars.md) · code in `design.md`, `src/theme/`, `src/components/`, `src/features/`, `src/app/(tabs)/`
 
 ## Deferred
 Out of scope for the current build pass, kept so the plan stays honest.
